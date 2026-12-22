@@ -10,3 +10,4 @@ docker/config/*
 !docker/config/ui-lovelace.yaml
 tests/ui/output/
 dist/
+docker/test-user.json

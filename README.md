@@ -94,7 +94,7 @@ docker compose up -d
 node docker/setup.mjs
 ```
 
-Danach läuft Home Assistant 2026.12.3 auf <http://localhost:8123>, nur von diesem Rechner erreichbar. Benutzer und Passwort stehen in `docker/test-user.json`. Nur für diese Testinstanz verwenden. Wallbox, PV, Haus und Auto sind virtuelle Helfer. Nach Änderungen an Python-Dateien `docker compose restart` ausführen.
+Danach läuft Home Assistant 2026.12.3 auf <http://localhost:8123>, nur von diesem Rechner erreichbar. Benutzer und ein zufälliges Passwort legt das Skript in `docker/test-user.json` an. Nur für diese Testinstanz verwenden. Wallbox, PV, Haus und Auto sind virtuelle Helfer. Nach Änderungen an Python-Dateien `docker compose restart` ausführen.
 
 ## Upgrade von v1.x
 

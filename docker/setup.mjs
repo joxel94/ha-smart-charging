@@ -1,9 +1,12 @@
 // Sets up the local Docker test instance. Safe to run repeatedly.
 // Usage: node docker/setup.mjs            (http://localhost:8123 only)
-import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const URL_ = "http://localhost:8123";
-const user = JSON.parse(readFileSync(new URL("./test-user.json", import.meta.url)));
+const userFile = new URL("./test-user.json", import.meta.url); // local only, not in git
+if (!existsSync(userFile)) writeFileSync(userFile, JSON.stringify({ name: "Test", username: "test", password: randomBytes(12).toString("hex") }));
+const user = JSON.parse(readFileSync(userFile));
 const clientId = `${URL_}/`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
