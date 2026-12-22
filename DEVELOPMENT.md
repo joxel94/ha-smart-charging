@@ -67,6 +67,5 @@ Die Inbetriebnahme in der Testinstanz ist mit Platzhaltern für die virtuelle Wa
 
 ## Vor einer Veröffentlichung
 
-- `OWNER` in beiden `manifest.json` durch das echte GitHub-Konto ersetzen.
 - Lizenz bestätigen (derzeit MIT).
 - Die GitHub-Workflows sind geschrieben, aber noch nie gelaufen.

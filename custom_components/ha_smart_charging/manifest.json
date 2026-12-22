@@ -2,13 +2,13 @@
   "domain": "ha_smart_charging",
   "name": "HA Smart Charging",
   "after_dependencies": ["forecast_solar", "shelly"],
-  "codeowners": [],
+  "codeowners": ["@joxel94"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "websocket_api"],
-  "documentation": "https://github.com/OWNER/ha-smart-charging",
+  "documentation": "https://github.com/joxel94/ha-smart-charging",
   "integration_type": "device",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/OWNER/ha-smart-charging/issues",
+  "issue_tracker": "https://github.com/joxel94/ha-smart-charging/issues",
   "requirements": [],
   "version": "2.1.0"
 }

@@ -8,7 +8,18 @@
 
 **Einstellungen → System → Sicherungen → Jetzt sichern.**
 
-## 2. Dateien kopieren
+## 2. Installieren
+
+### Mit HACS
+
+1. **HACS → Menü oben rechts → Benutzerdefinierte Repositories.**
+2. Adresse `https://github.com/joxel94/ha-smart-charging` eintragen, Typ **Integration**, hinzufügen.
+3. **HA Smart Charging** in HACS öffnen und herunterladen.
+4. Home Assistant **neu starten**, dann weiter mit Schritt 3.
+
+HACS meldet neue Versionen selbst. Das Test Lab installiert HACS nicht mit, es wird bei Bedarf von Hand kopiert.
+
+### Von Hand
 
 1. Das Paket `ha_smart_charging-2.1.0.zip` entpacken. Darin liegt der Ordner `ha_smart_charging`.
 2. Den Ordner nach `/config/custom_components/` kopieren. Fehlt `custom_components`, lege den Ordner an.
@@ -59,7 +70,7 @@ Einige Tage mitlaufen lassen. Unter **Befehle** steht, was gesendet worden wäre
 
 ## Aktualisieren
 
-Laden beenden, den Ordner `ha_smart_charging` durch den neuen ersetzen und Home Assistant neu starten. Fahrzeuge, Pläne und Einstellungen bleiben erhalten.
+Laden beenden. Mit HACS die neue Version herunterladen, sonst den Ordner `ha_smart_charging` durch den neuen ersetzen und Home Assistant neu starten. Fahrzeuge, Pläne und Einstellungen bleiben erhalten.
 
 ## Zurück
 
