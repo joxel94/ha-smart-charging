@@ -15,6 +15,6 @@ jobs:
             [ "v$(jq -r .version "$f")" = "$GITHUB_REF_NAME" ] || exit 1
           done
       - run: |
-          (cd custom_components/ha_smart_charging && zip -r "$OLDPWD/ha_smart_charging.zip" .)
+          (cd custom_components && zip -r "$OLDPWD/ha_smart_charging.zip" ha_smart_charging)
           gh release create "$GITHUB_REF_NAME" --generate-notes ./*.zip
         env: { GH_TOKEN: "${{ github.token }}" }
