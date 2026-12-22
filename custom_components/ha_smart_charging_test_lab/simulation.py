@@ -456,6 +456,10 @@ class Simulation:
             data["end_time"] = _time(data["end_time"], self.tz)
         self.engine.start_guest(self.now, **data)
 
+    def preview(self, data: dict[str, Any]) -> dict[str, Any]:
+        return self.engine.preview_plan(
+            from_dict(ChargePlan, {"id": "", **data}), self.now)
+
     async def perform(self, action: str, data: dict[str, Any]) -> Any:
         """Run one user action. Raises SimulationError or EngineError."""
         eng = self.engine
@@ -565,6 +569,15 @@ class Simulation:
                                data.get("limit_kwh"))
         elif action == "cancel_override":
             eng.cancel_override()
+        elif action == "set_continuous":
+            if data.get("value") not in ("off", "once", "always"):
+                raise SimulationError("value|invalid_type")
+            eng.set_continuous(data["value"])
+        elif action == "set_limit":
+            limit = finite(data.get("limit_soc"))
+            if limit is None or not 10 <= limit <= 100:
+                raise SimulationError("limit_soc|out_of_range")
+            eng.set_limit(limit)
         elif action == "update_settings":
             eng.settings.update(data["settings"])
         elif action == "acknowledge_fault":

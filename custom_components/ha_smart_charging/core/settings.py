@@ -31,6 +31,8 @@ SPECS: dict[str, Spec] = {
     "phase_up_delay_s": Spec("chargepoint", 600, 60, 3600, 30, "s"),
     "phase_down_delay_s": Spec("chargepoint", 300, 60, 3600, 30, "s"),
     "phase_min_interval_s": Spec("chargepoint", 900, 300, 7200, 60, "s"),
+    "phase_idle_interval_s": Spec("chargepoint", 60, 30, 900, 10, "s"),
+    "phase_idle_delay_s": Spec("chargepoint", 120, 30, 3600, 10, "s"),
     "phase_settle_s": Spec("chargepoint", 30, 10, 300, 5, "s"),
     "phase_timeout_s": Spec("chargepoint", 60, 10, 300, 5, "s"),
     # smart

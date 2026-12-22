@@ -121,11 +121,13 @@ class VehicleProfile:
     limit_entity: str | None = None
     range_entity: str | None = None
     limit_soc: float = 100.0
+    min_soc: float = 0.0  # below this Smart charges at once with full power
     max_current_a: float = 16.0
     max_power_w: float = 11000.0
     phases: int = 3
     efficiency: float = 0.9
     default_target_soc: float = 80.0
+    continuous: bool = False  # Smart never pauses, at least minimum current
 
 
 @dataclass(slots=True)
@@ -159,7 +161,7 @@ class GuestSession:
 
 @dataclass(slots=True)
 class Override:
-    """Explicit continuous charging until time and/or energy limit."""
+    """Fast charging until a time and/or energy limit, then Smart again."""
 
     started: datetime
     start_kwh: float
@@ -197,6 +199,10 @@ class PlanResult:
     pv_kwh: float = 0.0
     grid_kwh: float = 0.0
     grid_start: datetime | None = None
+    boost_kwh: float = 0.0  # charged at once up to the minimum charge
+    boost_end: datetime | None = None
+    window_kwh: float = 0.0  # energy of the grid window before the departure
+    pv_share_pct: float = 100.0
     finish: datetime | None = None
     achievable_soc: float | None = None
     achievable_kwh: float | None = None

@@ -75,9 +75,12 @@ Konfigurierbar: Name, Symbol, nutzbare Batterie-kWh, SOC-Sensor, optional Ladeli
 ## 5. Betriebsarten und Prioritäten
 
 - **Aus:** Keine Ladefreigabe.
-- **Smart:** PV-Mindestanteil und aktiven Ladeplan berücksichtigen. Ohne Ladeplan kein erzwungenes Netzladen.
+- **Smart:** PV-Mindestanteil und aktiven Ladeplan berücksichtigen. Ohne Ladeplan und ohne „Dauerhaft laden“ kein erzwungenes Netzladen.
 - **Schnell:** Sofort mit maximal zulässiger Leistung laden, bis Limit/Abbruch; niemals Sicherheits-/Netz-/Fahrzeuggrenzen überschreiten.
-- **Dauerhaft laden:** Explizite, sichtbare Übersteuerung bis zum definierten Ende/Limit; Konflikte zu Plänen anzeigen und bei Rückkehr zu Smart neu planen.
+- **Dauerhaft laden:** Option innerhalb von Smart: `Aus | Nur diese Ladung | Immer` (pro Fahrzeug gespeichert). Lädt ohne Unterbrechung mindestens mit Minimalstrom, bei mehr Überschuss oder für einen Plan mit höherem Strom. Ladelimit und Sicherheitsgrenzen gelten weiter.
+- **Schnell laden bis:** Explizite, sichtbare Übersteuerung mit maximalem Strom bis zum definierten Ende/Limit; Konflikte zu Plänen anzeigen und bei Rückkehr zu Smart neu planen.
+- **Mindestladung:** Pro Fahrzeug. Darunter lädt Smart sofort mit maximal zulässiger Leistung bis zu diesem Ladestand, auch aus dem Netz. Aus, Ladelimit und Sicherheitsgrenzen gehen vor. Der Ladeplan rechnet dieses sofortige Laden ein und zeigt es im Diagramm.
+- **Ladelimit:** Schieberegler auf dem Ladebalken, pro Fahrzeug. PV lädt bis zum Limit, ein Ladeplan mit höherem Ziel darf darüber hinaus laden. Ein Limit des Autos gilt immer.
 - Priorität: Hardware/Sicherheit > Aus > bewusste manuelle Übersteuerung > aktiver Plan > PV-Optimierung.
 - Jeder Moduswechsel muss im Backend bestätigt und in der UI als Ist-/Sollzustand unterschieden werden.
 
@@ -104,8 +107,10 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 
 - Echtzeitregelung auf Basis **signierter Netzleistung am Netzanschlusspunkt**, nicht allein auf Basis PV-Erzeugung.
 - Bei laufendem Laden Ladeleistung korrekt zurückrechnen: `P_available ≈ P_wallbox − P_grid − P_reserve + P_allowed_grid`, mit konsistenter Vorzeichenkonvention.
-- Manueller Mindest-PV-Anteil 0–100 %; 100 % bedeutet ohne geplanten Netzbezug, 0 % ohne PV-Mindestanforderung. Anzeige des wirksamen Werts.
-- Optional **Auto-PV-Anteil** aus Prognose, verbleibender Energie, Deadline und Unsicherheit; aktive Ladepläne dürfen erforderlichen Netzbezug zur Zielerreichung freigeben und müssen dies erklären.
+- Manueller Mindest-PV-Anteil 0–100 %; 100 % bedeutet ohne geplanten Netzbezug, bei 0 % genügt jeder Überschuss über 0. Netzstrom ergänzt bis zum nächsten Ladeschritt. Anzeige des wirksamen Werts.
+- Start nur, wenn der Überschuss gemessen stabil ist **und** die Prognose ihn für die nächsten 30 min erwartet (Messwert plus prognostizierte Änderung). Ohne Prognose zählt der Messwert.
+- Gerechnet wird immer mit den Leistungsgrenzen der tatsächlich aktiven Phasenzahl.
+- Optional **Auto-PV-Anteil** aus Prognose, verbleibender Energie, Deadline und Unsicherheit mit dem Ziel des geringsten Netzbezugs: höchster Anteil, bei dem der nächste Ladeplan ohne Netzladefenster auskommt, sonst 0 %. Ohne Ladeplan mindestens 50 %; aktive Ladepläne dürfen erforderlichen Netzbezug zur Zielerreichung freigeben und müssen dies erklären.
 - Start-/Stop-Hysterese, Schaltverzögerung, Messwertalter, Wolken-/Flatterunterdrückung und Befehlsrate konfigurierbar. Startvorschläge: Regelintervall 10 s, Netzreserve 200 W, Startstabilität 120 s, Stopstabilität 180 s.
 - Stromraster und 1P/3P-Mindestleistung beachten (bei 230 V ca. 1,38 kW bei 1P/6 A, 4,14 kW bei 3P/6 A).
 
@@ -140,6 +145,9 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 ## 9. Phasenstrategie und Sicherheit
 
 - Nutzerwahl **Automatisch / Fest 1-phasig / Fest 3-phasig**. Feste Auswahl unterdrückt prognosebasierte Wechsel, ein tatsächlicher Phasenwechsel nutzt immer dieselbe sichere Zustandsmaschine.
+- Ruhestellung ist einphasig: Nach Ladeende (auch wenn das Auto selbst beendet) wird im Automatikbetrieb nach kurzer Zeit stromlos auf 1P geschaltet (Vorschlag 2 min).
+- Vor jedem Ladestart zuerst die passende Phasenzahl wählen, dann freigeben. Ohne laufende Ladung genügt 1 min zwischen zwei Wechseln.
+- Während einer Ladung Hoch- und Herunterschalten nur, wenn Messwert **und** Prognose für die nächste Stunde einen Vorteil ergeben (PV-Energie minus Netzenergie), der die Umschaltung lohnt.
 - Auto-Strategie bewertet erwartete PV-Überschussdauer, Energiegewinn, Ladeplan, Umschaltkosten, Mindesthaltezeiten (Vorschlag 10 min hoch, 5 min runter, 15 min zwischen Wechseln).
 - Externe Umschaltung über Shelly + Schütz für L2/L3; L1 bleibt wie beschrieben angeschlossen.
 - Zustände: `IDLE`, `STOP_REQUESTED`, `WAIT_STOP`, `VERIFY_HARDWARE_SAFE`, `SWITCH_CONTACTOR`, `VERIFY_CONTACTOR`, `SETTLE`, `RESUME`, `FAULT_LOCKOUT`.
@@ -162,7 +170,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 ### 10.2 Hauptkarte
 
 1. **Kopfzeile:** Ladepunktname, Verbindung, Betriebsbadge, Einstellungs-Icon.
-2. **Segmentsteuerung:** `Aus | Smart | Schnell`; Dauerhaft als gesonderte sichtbare Übersteuerung.
+2. **Segmentsteuerung:** `Aus | Smart | Schnell`; Dauerhaft laden als Menü am Smart-Knopf. Darüber der aktuelle Energiefluss: PV und Netz nach Haus, Auto und Einspeisung.
 3. **Kennzahlenzeile:** Ladeleistung, Session-kWh, Ladedauer.
 4. **Fahrzeugbereich:** Fahrzeug-Selector mit gespeicherten Autos und `Gast laden`, Name, SOC/Limit, Ladefortschrittsbalken (nur bei verifiziertem SOC), optional Reichweite.
 5. **Planzeile:** Ziel-SOC oder Gast-kWh, Abfahrt/Endzeit, prognostizierte Fertigstellung, Status `im Plan | gefährdet | nicht erreichbar`.
@@ -171,6 +179,8 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 
 ### 10.3 Ladeplan-Dialog
 
+- Bedienung nach evcc-Vorbild: ein einmaliger Plan (immer sichtbar) und beliebig viele wiederholende, jeweils eine Zeile mit Tag(en), Zeit, Ladeziel und Schalter. Änderungen werden sofort gespeichert.
+- Vorschau des gewählten Plans, auch wenn er nicht aktiv ist, mit Diagramm und Markierungen für jetzt und Abfahrt.
 - Normales Fahrzeug: Datum/Abfahrt, Ziel-SOC, aktiv, Wiederholung Wochentage, mehrere Pläne, Liste und Bearbeitung.
 - Gast: kWh-Ziel und/oder Endzeit, keine SOC-Prozentfelder ohne echte Daten.
 - Sichtbar: geplanter Netzstart, Soll-Endzeit, geschätzte PV-kWh, notwendige Netz-kWh, Planungsreserve und Unsicherheit.

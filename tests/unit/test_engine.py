@@ -1,6 +1,7 @@
 """Closed-loop behaviour of the engine."""
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -60,7 +61,7 @@ async def test_cloud_flicker_does_not_toggle():
 @pytest.mark.parametrize(
     ("share", "pv", "charges"),
     [(100, 4000, False), (75, 4000, True), (50, 2700, True), (50, 2300, False),
-     (0, 0, True)],
+     (5, 720, True), (5, 600, False), (0, 520, True), (0, 480, False), (0, 0, False)],
 )
 async def test_pv_share(share, pv, charges):
     p = Plant(pv_share_pct=share)
@@ -69,6 +70,69 @@ async def test_pv_share(share, pv, charges):
     assert p.enabled is charges
     if charges:
         assert p.d.allowed_grid_w > 0 and p.d.reason == "pv_bridge"
+
+
+async def test_start_needs_lasting_surplus():
+    """The measured value plus the expected change must last for half an hour."""
+    p = Plant(pv_share_pct=0)
+    p.pv = 1500
+    p.eng.pv_forecast = p.forecast({0: 1500, 1: 1500, 2: 0, 3: 0, 4: 0})
+    p.now = T0 + timedelta(minutes=115)
+    p.eng.pv_forecast.issued = p.now
+    await p.run(290)
+    assert not p.enabled and p.d.reason == "pv_short"
+    p = Plant(pv_share_pct=0)
+    p.pv = 1500
+    # a forecast that is too low but steady does not block real sunshine
+    p.eng.pv_forecast = p.forecast(dict.fromkeys(range(6), 400))
+    await p.run(300)
+    assert p.enabled and p.d.reason == "pv_bridge"
+
+
+async def test_continuous_once_and_always():
+    p = Plant()
+    p.eng.set_continuous("once")
+    await p.run(60)
+    assert p.enabled and p.amps == 6 and p.d.reason == "continuous"
+    p.pv = 8000
+    await p.run(400)
+    assert p.amps == 10 and p.d.reason == "pv_charging"  # 7500 W / 690
+    p.pv = 0
+    await p.run(900)
+    assert p.enabled and p.amps == 6
+    assert p.types().count("disable") == 0
+    p.plugged = False
+    await p.run(20)
+    p.plugged = True
+    await p.run(300)
+    assert not p.eng.continuous and not p.enabled
+    p.eng.set_continuous("always")
+    await p.run(60)
+    stored = json.loads(json.dumps(p.eng.dump()))
+    again = Engine("cp1")
+    again.load(stored, p.now)
+    assert p.enabled and again.continuous and not again.continuous_once
+    p.eng.set_limit(10)
+    await p.run(30)
+    assert not p.enabled and p.d.reason == "limit_reached"
+    p.eng.start_guest(p.now)
+    with pytest.raises(EngineError, match="no_saved_vehicle"):
+        p.eng.set_continuous("always")
+
+
+async def test_flow_is_balanced():
+    p = Plant()
+    p.pv = 8000
+    await p.run(600)
+    f = p.eng.flow(p.now)
+    assert f["pv_w"] + f["import_w"] == f["house_w"] + f["car_w"] + f["export_w"]
+    assert (f["pv_w"], f["house_w"], f["car_w"]) == (8000, 300, p.power)
+    p.override["pv_w"] = Reading(None, None, "unavailable")
+    await p.run(10)
+    assert p.eng.flow(p.now)["pv_w"] is None
+    p.override["house_w"] = Reading.ok(300.0, p.now)
+    await p.run(10)
+    assert p.eng.flow(p.now)["pv_w"] == 8000
 
 
 async def test_no_forced_grid_charging_without_plan():
@@ -177,6 +241,230 @@ async def test_auto_share_needs_forecast():
     assert p.d.pv_share_source == "auto" and 50 <= p.d.pv_share_pct < 100
 
 
+def auto_plant(hourly, target=80, hours=10, **settings):
+    p = Plant(auto_pv_share=True, uncertainty_pct=0, **settings)
+    p.eng.pv_forecast = p.forecast(hourly)
+    if hours:
+        add_plan(p, hours, target)
+    return p
+
+
+async def test_auto_share_full_when_the_sun_suffices():
+    p = auto_plant({h: 9000 for h in range(24)}, target=60)
+    await p.run(60)
+    assert p.d.pv_share_pct == 100 and p.d.params["auto_share"]["enough"]
+    assert p.d.plan.grid_kwh == pytest.approx(0, abs=0.05)
+
+
+async def test_auto_share_drops_on_a_dull_day_with_plan():
+    p = auto_plant({h: 2000 for h in range(24)})
+    p.pv = 2000
+    await p.run(600)
+    info = p.d.params["auto_share"]
+    assert p.d.pv_share_pct == 30 and p.enabled and not info["enough"]
+    assert not info["window"] and p.d.plan.grid_start is None
+    assert info["pv_kwh"] > info["full_pv_kwh"]
+    # without a plan nothing has to be bought
+    q = auto_plant({h: 2000 for h in range(24)}, hours=0)
+    q.pv = 2000
+    await q.run(600)
+    assert q.d.pv_share_pct >= 50 and not q.enabled
+
+
+async def test_auto_share_waits_for_the_better_sun():
+    """Weak sun now, strong sun later: starting now would only buy energy."""
+    p = auto_plant({0: 1500, 4: 9000, 9: 0, 24: 0}, target=60)
+    p.pv = 1500
+    await p.run(600)
+    assert p.d.pv_share_pct == 100 and not p.enabled
+
+
+async def _grid_kwh(hourly, auto):
+    # one value per hour, otherwise the forecast is a ramp between the points
+    hourly = {h: hourly[max(k for k in hourly if k <= h)] for h in range(25)}
+    p = auto_plant(hourly, target=75, hours=10)
+    p.eng.settings.update({"auto_pv_share": auto})
+    bought, shares = 0.0, []
+    for step in range(10 * 60):
+        p.pv = hourly[max(h for h in hourly if h * 60 <= step)]
+        await p.run(60)
+        bought += max(0.0, p.power - max(0.0, p.pv - p.house)) / 60000
+        if not shares or shares[-1] != p.d.pv_share_pct:
+            shares.append(p.d.pv_share_pct)
+    assert p.soc >= 74.5
+    return bought, shares
+
+
+@pytest.mark.parametrize("hourly", [
+    {0: 2500, 24: 2500}, {0: 1000, 3: 3500, 7: 1200, 24: 0}, {0: 1500, 4: 6000, 6: 1000},
+])
+async def test_auto_share_buys_less_energy(hourly):
+    fixed, _ = await _grid_kwh(hourly, False)
+    auto, shares = await _grid_kwh(hourly, True)
+    assert auto < 0.75 * fixed
+    assert len(shares) <= 5, shares  # no toggling
+
+
+@pytest.mark.parametrize("target", [55, 62, 70, 90])
+async def test_auto_share_is_the_highest_without_a_grid_window(target):
+    p = auto_plant({h: [500, 1500, 2500, 3500, 4500, 3000, 1500, 0][min(h, 7)]
+                    for h in range(24)}, target=target, hours=8)
+    await p.run(20)
+    plan, now = next(iter(p.eng.plans.values())), p.now - timedelta(seconds=10)
+    windows = {}
+    p.eng.settings.update({"auto_pv_share": False})
+    for pct in range(0, 101, 10):
+        p.eng.settings.update({"pv_share_pct": pct})
+        await p.run(10)
+        windows[pct] = p.eng.preview_plan(plan, now)["window_kwh"]
+    p.eng.settings.update({"auto_pv_share": True})
+    p.eng.controller.reset()
+    await p.run(10)
+    free = [pct for pct, kwh in windows.items() if kwh <= 0.05]
+    assert p.d.pv_share_pct == (max(free) if free else 0), windows
+    assert (p.d.plan.grid_start is None) == bool(free)
+
+
+async def test_share_drops_when_the_target_rises():
+    """Also when no share changes the grid energy: the user expects 0 %."""
+    p = auto_plant({h: 9000 for h in range(24)}, target=60)
+    await p.run(60)
+    assert p.d.pv_share_pct == 100
+    plan = next(iter(p.eng.plans.values()))
+    p.eng.pv_forecast = p.forecast({h: 0 for h in range(24)})
+    p.eng.save_plan(replace(plan, target_soc=95), p.now)
+    await p.run(20)
+    assert p.d.plan.grid_start and p.d.pv_share_pct == 0
+
+
+async def test_minimum_charge():
+    p = Plant()
+    p.soc = 18.0
+    p.eng.vehicles["car"].min_soc = 20
+    p.eng.set_mode(Mode.OFF)
+    await p.run(60)
+    assert not p.enabled  # off stays off
+    p.eng.set_mode(Mode.SMART)
+    await p.run(60)
+    assert p.enabled and p.amps == 16 and p.d.reason == "min_soc"
+    await p.run(1800)
+    assert not p.enabled and p.soc == pytest.approx(20, abs=0.3)
+    p.sent.clear()
+    p.soc = 19.5  # standby losses do not start a new session
+    await p.run(60)
+    assert not p.enabled
+    p.soc = 18.5
+    await p.run(60)
+    assert p.enabled and p.d.reason == "min_soc"
+
+
+async def test_plan_includes_the_minimum_charge():
+    p = Plant()
+    p.soc = 10.0
+    add_plan(p, 10, 80)
+    await p.run(20)
+    late = p.d.plan
+    assert late.boost_end is None
+    p.eng.vehicles["car"].min_soc = 40
+    await p.run(20)
+    plan = p.d.plan
+    # 30 % of 60 kWh at 90 %, with 11 kW
+    assert plan.boost_kwh == pytest.approx(20, abs=0.2)
+    assert plan.boost_end - p.now == pytest.approx(
+        timedelta(hours=20 / 11), abs=timedelta(minutes=3))
+    assert plan.need_kwh == pytest.approx(late.need_kwh, abs=0.2)
+    assert plan.grid_start > late.grid_start + timedelta(hours=1.5)
+    assert plan.finish == plan.soft_end
+    energy, ends = 0.0, [*(x.start for x in plan.slots[1:]), plan.deadline]
+    for slot, end in zip(plan.slots, ends, strict=True):
+        assert (slot.kind == "boost") == (slot.start < plan.boost_end)
+        energy += slot.planned_w * (end - slot.start).total_seconds() / 3.6e6
+    assert energy == pytest.approx(plan.need_kwh, abs=0.3)
+    # reality follows: boost, pause, late grid charging
+    await p.run(2 * 3600)
+    assert not p.enabled and p.soc == pytest.approx(40, abs=0.5)
+    assert p.d.plan.boost_end is None
+    assert abs(p.d.plan.grid_start - plan.grid_start) < timedelta(minutes=6)
+    await p.run(8 * 3600)
+    assert p.soc >= 79.5
+
+
+@pytest.mark.parametrize(("hours", "minimum", "status"), [
+    (2, 40, "unreachable"), (1, 60, "unreachable"), (5, 40, "at_risk"),
+])
+async def test_minimum_charge_with_little_time(hours, minimum, status):
+    p = Plant()
+    p.soc = 10.0
+    p.eng.vehicles["car"].min_soc = minimum
+    add_plan(p, 9, 90)
+    await p.run(10)
+    plan = next(iter(p.eng.plans.values()))
+    deadline = p.now + timedelta(hours=hours)
+    p.eng.save_plan(replace(plan, weekdays=[], date=deadline.date().isoformat(),
+                            time=deadline.strftime("%H:%M")), p.now)
+    await p.run(20)
+    result = p.d.plan
+    assert result.status == status
+    possible = 11.04 * (deadline - p.now).total_seconds() / 3600
+    assert result.achievable_kwh == pytest.approx(
+        min(possible, result.need_kwh), abs=0.4)
+
+
+async def test_minimum_above_the_plan_target():
+    p = Plant()
+    p.soc = 10.0
+    p.eng.vehicles["car"].min_soc = 50
+    add_plan(p, 10, 30)
+    await p.run(20)
+    assert p.d.plan.grid_start is None and p.d.plan.status == "on_track"
+    assert p.d.plan.boost_kwh == pytest.approx(13.3, abs=0.2)
+    assert p.d.plan.boost_kwh == pytest.approx(p.d.plan.need_kwh, abs=0.01)
+
+
+async def test_minimum_charge_and_other_rules():
+    p = phase_plant()
+    p.soc = 10.0
+    p.eng.vehicles["car"].min_soc = 30
+    await p.run(200)
+    assert p.phases == 3 and p.enabled and p.amps == 16
+    p.eng.set_limit(10)  # the limit wins
+    await p.run(60)
+    assert not p.enabled and p.d.reason == "limit_reached"
+    q = Plant()
+    q.soc = None  # never guess
+    q.eng.vehicles["car"].min_soc = 30
+    await q.run(60)
+    assert not q.enabled
+    with pytest.raises(EngineError, match="min_above_limit"):
+        q.eng.save_vehicle(VehicleProfile("b", "B", min_soc=90, limit_soc=80))
+
+
+async def test_preview_of_a_plan_that_is_not_active():
+    p = Plant()
+    p.eng.pv_forecast = p.forecast({h: 6000 if h < 4 else 0 for h in range(24)})
+    add_plan(p, 10, 80)
+    await p.run(20)
+    plan = next(iter(p.eng.plans.values()))
+    now = p.now - timedelta(seconds=10)
+    same = p.eng.preview_plan(plan, now)
+    assert same["need_kwh"] == p.d.plan.need_kwh
+    assert same["grid_kwh"] == pytest.approx(p.d.plan.grid_kwh, abs=0.1)
+    before = p.eng.dump()
+    more = p.eng.preview_plan(replace(plan, id="x", target_soc=95, enabled=False), now)
+    assert more["need_kwh"] > same["need_kwh"] and more["target_soc"] == 95
+    assert p.eng.dump() == before
+    with pytest.raises(EngineError, match="deadline_in_past"):
+        p.eng.preview_plan(replace(plan, weekdays=[], date="2020-01-01"), now)
+    p.eng.settings.update({"auto_pv_share": True})
+    assert p.eng.preview_plan(plan, now)["grid_kwh"] <= same["grid_kwh"] + 0.1
+
+
+async def test_yesterdays_sun_only_guides_the_share():
+    p = auto_plant({**{h: 0 for h in range(24)}, 2: 9000, 3: 9000}, target=90, hours=40)
+    await p.run(60)
+    assert p.d.params["auto_share"]["full_pv_kwh"] > p.d.plan.pv_kwh
+
+
 async def test_vehicle_limit():
     p = Plant()
     p.eng.vehicles["car"].limit_soc = 52
@@ -184,6 +472,22 @@ async def test_vehicle_limit():
     await p.run(1800)
     assert not p.enabled and p.d.reason == "limit_reached"
     assert p.soc == pytest.approx(52, abs=0.2)
+
+
+async def test_plan_above_limit():
+    """PV stops at the limit, only the plan goes on to its higher target."""
+    p = Plant()
+    p.soc = 69.0
+    p.eng.set_limit(70)
+    p.pv = 9000
+    add_plan(p, 8, 80)
+    await p.run(3 * 3600)
+    assert not p.enabled and p.soc == pytest.approx(70, abs=0.3)
+    assert p.d.reason == "limit_reached" and "plan_above_limit" in p.d.warnings
+    assert p.d.next_action.code == "grid_start"
+    p.pv = 0
+    await p.run(5 * 3600 - 660)
+    assert p.soc == pytest.approx(80, abs=0.6)
 
 
 async def test_one_off_plan_expires_recurring_stays():
@@ -350,7 +654,7 @@ def phase_plant(**kw) -> Plant:
 
 
 async def test_phase_down_and_up():
-    p = phase_plant()
+    p = phase_plant(phase_idle_delay_s=3600)
     p.pv = 3000  # not enough for 3P, plenty for 1P
     await p.run(290)
     assert p.phases == 3
@@ -364,6 +668,148 @@ async def test_phase_down_and_up():
     await p.run(900)
     assert p.phases == 3 and p.enabled
     assert p.types().count("phase_request") == 2
+
+
+async def test_zero_share_prefers_one_phase():
+    p = phase_plant(pv_share_pct=0)
+    p.pv = 1500
+    await p.run(250)
+    assert p.phases == 1 and p.enabled and p.amps == 6
+    assert p.types().count("enable") == 1  # changed before the start
+    p = Plant(pv_share_pct=0)  # no released contactor: three phases stay
+    p.pv = 1500
+    await p.run(900)
+    assert p.enabled and p.phases == 3 and p.amps == 6
+
+
+@pytest.mark.parametrize(("later", "phases"), [(8000, 3), (1000, 1)])
+async def test_forecast_decides_whether_switching_up_pays(later, phases):
+    p = phase_plant()
+    p.phases, p.contactor = 1, False
+    p.pv = 6500
+    hours = {0: 6500, 1: later, 2: later, 3: later}
+    p.eng.pv_forecast = p.forecast(hours)
+    p.now = T0 + timedelta(minutes=55)
+    p.eng.pv_forecast.issued = p.now
+    await p.run(1000)
+    assert p.phases == phases and p.enabled
+
+
+@pytest.mark.parametrize(("later", "phases"), [(8000, 3), (2500, 1)])
+async def test_forecast_decides_whether_switching_down_pays(later, phases):
+    p = phase_plant(phase_idle_delay_s=3600)
+    p.pv = 3000
+    p.eng.pv_forecast = p.forecast({0: 3000, 1: later, 2: later, 3: later})
+    p.now = T0 + timedelta(minutes=50)
+    p.eng.pv_forecast.issued = p.now
+    await p.run(500)
+    assert p.phases == phases
+
+
+async def test_continuous_charges_with_one_phase_at_night():
+    p = phase_plant()
+    p.eng.set_continuous("always")
+    await p.run(700)
+    assert p.phases == 1 and p.enabled and p.amps == 6
+
+
+async def test_rests_on_one_phase_and_switches_before_the_next_start():
+    p = phase_plant()
+    p.eng.set_mode(Mode.FAST)
+    await p.run(1800)
+    assert p.phases == 3 and p.enabled
+    p.eng.set_mode(Mode.OFF)
+    await p.run(110)
+    assert p.phases == 3 and p.d.params["phase_change_to"] == 1
+    await p.run(100)
+    assert p.phases == 1 and not p.enabled
+    p.sent.clear()
+    p.eng.set_mode(Mode.FAST)  # right away: no 15 minutes on one phase
+    await p.run(150)
+    assert p.phases == 3 and p.enabled and p.amps == 16
+    kinds = p.types()
+    assert kinds.count("enable") == 1
+    assert kinds.index("phase_request") < kinds.index("enable")
+
+
+async def test_quick_restart_waits_a_minute_for_three_phases():
+    p = phase_plant()
+    p.eng.set_mode(Mode.FAST)
+    await p.run(300)
+    p.eng.set_mode(Mode.OFF)
+    while p.phases == 3:
+        await p.run(10)
+    p.sent.clear()
+    p.eng.set_mode(Mode.FAST)
+    await p.run(40)
+    assert not p.enabled and p.d.reason == "phase_switching"
+    await p.run(130)
+    assert p.phases == 3 and p.enabled
+    kinds = p.types()
+    assert kinds.count("enable") == 1 and kinds.count("phase_request") == 1
+    assert kinds.index("phase_request") < kinds.index("enable")
+
+
+@pytest.mark.parametrize("how", ["zero_share", "continuous", "fixed"])
+async def test_quick_restart_with_one_phase_switches_first(how):
+    p = phase_plant()
+    p.eng.set_mode(Mode.FAST)
+    await p.run(300)
+    p.eng.set_mode(Mode.OFF)
+    await p.run(30)
+    assert p.phases == 3 and not p.enabled  # two minutes are not over yet
+    p.sent.clear()
+    if how == "zero_share":
+        p.pv = 1500
+        p.eng.settings.update({"pv_share_pct": 0, "start_delay_s": 10})
+    elif how == "continuous":
+        p.eng.set_continuous("once")
+    else:
+        p.eng.settings.update({"phase_mode": "1"})
+    p.eng.set_mode(Mode.FAST if how == "fixed" else Mode.SMART)
+    await p.run(110)
+    assert p.phases == 1 and p.enabled
+    kinds = p.types()
+    assert kinds.count("enable") == 1
+    assert kinds.index("phase_request") < kinds.index("enable")
+
+
+async def test_solar_start_picks_the_phases_first():
+    p = phase_plant()
+    await p.run(300)
+    assert p.phases == 1 and not p.enabled  # no sun: resting position
+    for pv, phases in ((8000, 3), (3000, 1)):
+        p.sent.clear()
+        p.pv = pv
+        await p.run(400)
+        assert p.phases == phases and p.enabled
+        assert p.types().count("enable") == 1
+        p.pv = 0
+        await p.run(1500)
+        assert p.phases == 1 and not p.enabled
+
+
+@pytest.mark.parametrize("state", ["completed", "paused_vehicle"])
+async def test_full_car_rests_on_one_phase_without_toggling(state):
+    p = phase_plant()
+    p.eng.set_mode(Mode.FAST)
+    await p.run(1800)
+    p.car_efficiency = 0.0
+    p.sent.clear()
+    for _ in range(700):  # two hours
+        p.override["charger_state"] = Reading.ok(state, p.now)
+        await p.run(10)
+    assert p.phases == 1 and p.types().count("phase_request") == 1
+    p.car_efficiency = 1.0  # the car wants energy again, e.g. for preheating
+    del p.override["charger_state"]
+    await p.run(300)
+    assert p.phases == 3 and p.enabled
+
+
+async def test_fixed_three_phases_stay():
+    p = phase_plant(phase_mode="3")
+    await p.run(1800)
+    assert p.phases == 3
 
 
 async def test_switch_only_after_stop():

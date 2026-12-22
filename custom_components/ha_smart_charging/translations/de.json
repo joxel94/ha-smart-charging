@@ -154,7 +154,7 @@
           "guest_limit_reached": "Gast-Limit erreicht",
           "guest_time_over": "Gast-Zeit abgelaufen",
           "limit_reached": "Ladelimit erreicht",
-          "override": "Dauerhaft laden",
+          "override": "Schnell laden bis Ende oder Limit",
           "fast": "Schnell laden",
           "plan_grid": "Ladeplan: Netzladen",
           "plan_grid_max": "Ladeplan: Netzladen maximal",
@@ -165,7 +165,10 @@
           "pv_insufficient": "Zu wenig Überschuss",
           "grid_data_missing": "Netzmesswert fehlt",
           "grid_limit": "Netzanschlussgrenze",
-          "phase_switching": "Phasenumschaltung"
+          "phase_switching": "Phasenumschaltung",
+          "continuous": "Dauerhaft laden mit Minimalstrom",
+          "pv_short": "Überschuss voraussichtlich zu kurz",
+          "min_soc": "Mindestladung"
         }
       },
       "target_current": {
@@ -237,6 +240,9 @@
       },
       "max_current_a": {
         "name": "Maximalstrom"
+      },
+      "charge_limit": {
+        "name": "Ladelimit"
       }
     },
     "select": {
@@ -261,6 +267,14 @@
         "state": {
           "guest": "Gast"
         }
+      },
+      "continuous": {
+        "name": "Dauerhaft laden (Smart)",
+        "state": {
+          "off": "Aus",
+          "once": "Nur diese Ladung",
+          "always": "Immer"
+        }
       }
     },
     "switch": {
@@ -273,7 +287,7 @@
     },
     "button": {
       "cancel_override": {
-        "name": "Dauerladen beenden"
+        "name": "Schnell laden bis … beenden"
       }
     }
   },
@@ -325,6 +339,9 @@
     },
     "invalid_setting": {
       "message": "Ungültige Einstellung {field}: {code}"
+    },
+    "no_saved_vehicle": {
+      "message": "Dafür muss ein gespeichertes Fahrzeug ausgewählt sein."
     }
   },
   "services": {
@@ -427,8 +444,8 @@
       }
     },
     "start_override": {
-      "name": "Dauerhaft laden",
-      "description": "Dauerhaft laden.",
+      "name": "Schnell laden bis Ende oder Limit",
+      "description": "Schnell laden bis Ende oder Limit.",
       "fields": {
         "config_entry_id": {
           "name": "Ladepunkt",
@@ -445,8 +462,8 @@
       }
     },
     "cancel_override": {
-      "name": "Dauerladen beenden",
-      "description": "Dauerladen beenden.",
+      "name": "Schnell laden bis … beenden",
+      "description": "Schnell laden bis … beenden.",
       "fields": {
         "config_entry_id": {
           "name": "Ladepunkt",
@@ -518,6 +535,10 @@
           "name": "Batterie (kWh)",
           "description": "Batterie (kWh)."
         },
+        "min_soc": {
+          "name": "Mindestladung (%)",
+          "description": "Darunter lädt Smart sofort mit voller Leistung. 0 schaltet sie aus."
+        },
         "default_target_soc": {
           "name": "Standardziel (%)",
           "description": "Standardziel (%)."
@@ -565,6 +586,10 @@
         "soc_entity": {
           "name": "SOC-Sensor",
           "description": "SOC-Sensor."
+        },
+        "continuous": {
+          "name": "Dauerhaft laden (Smart)",
+          "description": "Smart ohne Unterbrechung, mindestens mit Minimalstrom."
         }
       }
     },
@@ -715,6 +740,34 @@
         "scope": {
           "name": "Umfang",
           "description": "Umfang."
+        }
+      }
+    },
+    "set_continuous": {
+      "name": "Dauerhaft laden (Smart)",
+      "description": "Smart ohne Unterbrechung, mindestens mit Minimalstrom.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "value": {
+          "name": "Auswahl",
+          "description": "off, once (bis zum Abstecken) oder always (für das Fahrzeug gespeichert)."
+        }
+      }
+    },
+    "set_limit": {
+      "name": "Ladelimit",
+      "description": "Ladelimit des ausgewählten Fahrzeugs setzen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "limit_soc": {
+          "name": "Ladelimit",
+          "description": "Ladelimit in Prozent."
         }
       }
     }

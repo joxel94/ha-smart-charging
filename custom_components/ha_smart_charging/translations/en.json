@@ -154,7 +154,7 @@
           "guest_limit_reached": "Guest limit reached",
           "guest_time_over": "Guest time over",
           "limit_reached": "Charge limit reached",
-          "override": "Continuous charging",
+          "override": "Fast charging until end or limit",
           "fast": "Fast charging",
           "plan_grid": "Plan: grid charging",
           "plan_grid_max": "Plan: grid charging at maximum",
@@ -165,7 +165,10 @@
           "pv_insufficient": "Insufficient surplus",
           "grid_data_missing": "Grid measurement missing",
           "grid_limit": "Grid connection limit",
-          "phase_switching": "Phase switching"
+          "phase_switching": "Phase switching",
+          "continuous": "Continuous charging at minimum current",
+          "pv_short": "Surplus expected to be too short",
+          "min_soc": "Minimum charge"
         }
       },
       "target_current": {
@@ -237,6 +240,9 @@
       },
       "max_current_a": {
         "name": "Maximum current"
+      },
+      "charge_limit": {
+        "name": "Charge limit"
       }
     },
     "select": {
@@ -261,6 +267,14 @@
         "state": {
           "guest": "Guest"
         }
+      },
+      "continuous": {
+        "name": "Continuous charging (Smart)",
+        "state": {
+          "off": "Off",
+          "once": "This session only",
+          "always": "Always"
+        }
       }
     },
     "switch": {
@@ -273,7 +287,7 @@
     },
     "button": {
       "cancel_override": {
-        "name": "Cancel continuous charging"
+        "name": "End fast charging until …"
       }
     }
   },
@@ -325,6 +339,9 @@
     },
     "invalid_setting": {
       "message": "Invalid setting {field}: {code}"
+    },
+    "no_saved_vehicle": {
+      "message": "Select a saved vehicle first."
     }
   },
   "services": {
@@ -427,8 +444,8 @@
       }
     },
     "start_override": {
-      "name": "Start continuous charging",
-      "description": "Start continuous charging.",
+      "name": "Fast charging until end or limit",
+      "description": "Fast charging until end or limit.",
       "fields": {
         "config_entry_id": {
           "name": "Charge point",
@@ -445,8 +462,8 @@
       }
     },
     "cancel_override": {
-      "name": "Cancel continuous charging",
-      "description": "Cancel continuous charging.",
+      "name": "End fast charging until …",
+      "description": "End fast charging until ….",
       "fields": {
         "config_entry_id": {
           "name": "Charge point",
@@ -518,6 +535,10 @@
           "name": "Battery (kWh)",
           "description": "Battery (kWh)."
         },
+        "min_soc": {
+          "name": "Minimum charge (%)",
+          "description": "Below this Smart charges at once with full power. 0 turns it off."
+        },
         "default_target_soc": {
           "name": "Default target (%)",
           "description": "Default target (%)."
@@ -565,6 +586,10 @@
         "soc_entity": {
           "name": "SOC sensor",
           "description": "SOC sensor."
+        },
+        "continuous": {
+          "name": "Continuous charging (Smart)",
+          "description": "Smart without interruption, at least with minimum current."
         }
       }
     },
@@ -715,6 +740,34 @@
         "scope": {
           "name": "Scope",
           "description": "Scope."
+        }
+      }
+    },
+    "set_continuous": {
+      "name": "Continuous charging (Smart)",
+      "description": "Smart without interruption, at least with minimum current.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "value": {
+          "name": "Selection",
+          "description": "off, once (until unplugged) or always (saved for the vehicle)."
+        }
+      }
+    },
+    "set_limit": {
+      "name": "Charge limit",
+      "description": "Set the charge limit of the selected vehicle.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "limit_soc": {
+          "name": "Charge limit",
+          "description": "Charge limit in percent."
         }
       }
     }

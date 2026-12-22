@@ -1,5 +1,5 @@
 // Test Lab card: same dialogs as the product, connected to the simulation only.
-import { HascBase, esc } from "/ha_smart_charging_test_lab_shared/hasc-base.js";
+import { HascBase, esc } from "./shared/hasc-base.js";
 
 const GROUPS = ["simulation", "grid", "wallbox", "vehicle", "contactor"];
 const LAB_ACTIONS = new Set(["step", "step_back", "run", "pause", "reset", "restart"]);

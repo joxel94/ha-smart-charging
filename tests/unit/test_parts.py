@@ -45,7 +45,8 @@ def test_surplus_sign_convention():
         (1379, 1.0, 230, None), (1380, 1.0, 230, 6), (2000, 1.0, 230, 8),
         (99999, 1.0, 230, 16), (4139, 1.0, 690, None), (4140, 1.0, 690, 6),
         (1035, 0.75, 230, 6), (1034, 0.75, 230, None), (690, 0.5, 230, 6),
-        (689, 0.5, 230, None), (-500, 0.0, 230, 6), (1700, 0.75, 230, 8),
+        (689, 0.5, 230, None), (-500, 0.0, 230, None), (0, 0.0, 230, None),
+        (1, 0.0, 230, 6), (1, 0.0, 690, 6), (1, 0.05, 230, None), (1700, 0.75, 230, 8),
     ],
 )
 def test_pv_current(surplus, share, per_a, expected):
@@ -206,6 +207,12 @@ def test_short_pv_window_is_ignored():
         [(T0 + timedelta(minutes=15 * n), 6000 if n == 8 else 0) for n in range(20)],
         "W", UTC, T0, "pv"), None, 0, 0)
     assert plan(5, 5, slots=slots).pv_kwh == 0
+
+
+def test_pv_energy_stops_at_the_limit():
+    r = plan(20, 12, {2: 6000, 3: 6000}, pv_max_kwh=3)
+    assert r.pv_kwh == pytest.approx(3, abs=0.01)
+    assert r.grid_kwh == pytest.approx(17, abs=0.01)
 
 
 def test_at_risk_and_unreachable():

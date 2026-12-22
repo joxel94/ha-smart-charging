@@ -6,7 +6,7 @@ This software sequence never replaces the independent electrical interlock.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -97,13 +97,25 @@ class PhaseSwitch:
             self.fault, self.fault_at = reason, now
             self._go(PhaseState.FAULT_LOCKOUT, now)
 
-    def can_request(self, now: datetime, snap: Snapshot, settings: Settings) -> bool:
+    def next_allowed(
+        self, snap: Snapshot, settings: Settings, resting: bool = False
+    ) -> datetime | None:
+        """End of the pause after the last change; short while not charging."""
+        if self.last_switch is None:
+            return None
+        idle = resting or flag(snap.enabled) is False
+        return self.last_switch + timedelta(
+            seconds=settings.phase_idle_interval_s if idle
+            else settings.phase_min_interval_s)
+
+    def can_request(
+        self, now: datetime, snap: Snapshot, settings: Settings, resting: bool = False
+    ) -> bool:
         """Preconditions that keep an unverifiable switch from even starting."""
         if self.state is not PhaseState.IDLE:
             return False
-        if self.last_switch and (
-            (now - self.last_switch).total_seconds() < settings.phase_min_interval_s
-        ):
+        allowed = self.next_allowed(snap, settings, resting)
+        if allowed and now < allowed:
             return False
         return (
             feedback_phases(snap) is not None
@@ -175,6 +187,7 @@ class PhaseSwitch:
                 self.lock("feedback_missing", now)
             elif flag(snap.interlock_ok) is True:
                 self._go(PhaseState.SWITCH_CONTACTOR, now)
+                self.last_switch = now
                 return self.target
             elif timeout:
                 self.lock("interlock_missing", now)
@@ -201,8 +214,7 @@ class PhaseSwitch:
             elif elapsed >= settings.phase_settle_s:
                 self._go(PhaseState.RESUME, now)
         elif self.state is PhaseState.RESUME:
-            self.position, self.last_switch = self.target, now
-            self.target = None
+            self.position, self.target = self.target, None
             self._go(PhaseState.IDLE, now)
         return None
 

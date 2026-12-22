@@ -9,10 +9,12 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
-from .actions import ACTIONS, async_execute, get_coordinator
+from .actions import ACTIONS, async_execute, get_coordinator, preview_plan
 from .const import DOMAIN
 from .core.engine import EngineError
 from .core.settings import SettingsError
+
+PREVIEW = "preview_plan"
 
 
 @callback
@@ -60,7 +62,7 @@ def ws_subscribe(
 
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/command", vol.Optional("entry_id"): str,
-    vol.Required("action"): vol.In(list(ACTIONS)),
+    vol.Required("action"): vol.In([*ACTIONS, PREVIEW]),
     vol.Optional("data", default=dict): dict,
 })
 @websocket_api.async_response
@@ -68,12 +70,16 @@ async def ws_command(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Execute an action. Errors carry a code and the affected field."""
-    if ACTIONS[msg["action"]].admin and not connection.user.is_admin:
+    action, result = msg["action"], None
+    if action != PREVIEW and ACTIONS[action].admin and not connection.user.is_admin:
         connection.send_error(msg["id"], "unauthorized", "Admin required")
         return
     try:
         coordinator = get_coordinator(hass, msg.get("entry_id"))
-        await async_execute(coordinator, msg["action"], msg["data"])
+        if action == PREVIEW:
+            result = preview_plan(coordinator, msg["data"])
+        else:
+            await async_execute(coordinator, action, msg["data"])
     except vol.Invalid as err:
         path = ".".join(str(part) for part in err.path)
         connection.send_error(msg["id"], "invalid", f"{path}|{err.error_message}"
@@ -85,4 +91,4 @@ async def ws_command(
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "failed", f"|{err}")
     else:
-        connection.send_result(msg["id"])
+        connection.send_result(msg["id"], result)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -19,7 +21,7 @@ from .models import (
     Snapshot,
 )
 from .phase_fsm import feedback_phases
-from .planner import compute_plan
+from .planner import PlanRequest, compute_plan, fill_like_yesterday
 from .surplus import SurplusRegulator, available_surplus, pv_current
 from .validation import ChargerCapabilities, flag, number
 
@@ -28,6 +30,16 @@ if TYPE_CHECKING:
 
 GRID_BLOCK = timedelta(minutes=2)
 MIN_PHASE_GAIN_KWH = 0.2
+STABLE_MINUTES = 30
+PHASE_MINUTES = 60
+SHARE_INTERVAL = timedelta(minutes=5)
+type Compute = Callable[[PlanRequest, float, list[SurplusSlot]], PlanResult]
+FADE_MINUTES = 60
+SAMPLE_MINUTES = 5
+# no phase change while nothing is going to charge
+IDLE_REASONS = {"off", "no_vehicle", "limit_reached", "charger_unavailable",
+                "charger_fault", "safety_lockout", "current_range_invalid",
+                "guest_target_reached", "guest_limit_reached", "guest_time_over"}
 LOCAL_HORIZON = timedelta(hours=36)
 
 
@@ -58,10 +70,14 @@ class Controller:
     grid_plan: str | None = None
     up_since: datetime | None = None
     down_since: datetime | None = None
+    idle_since: datetime | None = None
+    car_done: bool = False  # rested because the car itself ended charging
     grid_block_until: datetime | None = None
     limit_latched: bool = False
+    auto_share: dict[str, Any] | None = None
     initialised: bool = False
     slots: list[SurplusSlot] = field(default_factory=list)
+    past: list[SurplusSlot] = field(default_factory=list)  # only for the chart
 
     def reset(self) -> None:
         """Fresh regulator, e.g. for another vehicle. Never keeps running."""
@@ -115,7 +131,7 @@ class Controller:
             d.warnings.append(eng.forecast_problem or "forecast_missing")
 
         self._decide(eng, snap, d, cap, w_per_a, surplus, grid, power, now)
-        self._phase_strategy(eng, release, d, cap, vehicle_phases, surplus, now)
+        self._phase_strategy(eng, snap, release, d, surplus, now)
         if d.enable and d.current_a is not None:
             d.target_power_w = round(d.current_a * w_per_a)
             if surplus is not None:
@@ -125,20 +141,27 @@ class Controller:
     # -- forecast and plan ------------------------------------------------
 
     def _forecast(self, eng: Engine, now: datetime) -> None:
-        s = eng.settings
         deadlines = [r.deadline for r in eng.plan_requests(now)]
         until = max([now + LOCAL_HORIZON, *deadlines])
-        self.slots = surplus_slots(
-            now, until,
+        self.slots = self._slots(eng, now, until)
+        hour = now.replace(minute=0, second=0, microsecond=0)
+        self.past = self._slots(eng, hour - timedelta(hours=1), now)
+
+    @staticmethod
+    def _slots(eng: Engine, start: datetime, until: datetime) -> list[SurplusSlot]:
+        s = eng.settings
+        return surplus_slots(
+            start, until,
             eng.pv_forecast if eng.forecast_ok else None,
             eng.load_forecast if eng.load_ok else None,
             s.base_load_w, eng.errors.uncertainty(s.uncertainty_pct),
         )
 
-    def _plan(
-        self, eng: Engine, snap: Snapshot, release: Release, d: ControlDecision,
-        now: datetime,
-    ) -> PlanResult | None:
+    @staticmethod
+    def _planner(
+        eng: Engine, snap: Snapshot, release: Release, d: ControlDecision, now: datetime,
+    ) -> Compute | None:
+        """Plan calculation for the present charger, vehicle and phases."""
         s = eng.settings
         vehicle_phases, vehicle_a, vehicle_w = eng.vehicle_limits()
         phases = d.charge_phases
@@ -147,71 +170,133 @@ class Controller:
                 phases = min(int(s.phase_mode), vehicle_phases)
             elif vehicle_phases >= 2:
                 phases = vehicle_phases
-        w_per_a = float(s.voltage_v) * phases
-        cap = ChargerCapabilities.build(
-            s, snap, _vehicle_amps(vehicle_a, vehicle_w, w_per_a))
-        if s.auto_pv_share and eng.forecast_ok:
-            d.pv_share_source = "auto"
-            d.pv_share_pct = self._share_without_plan(cap, w_per_a)
+
+        def raster(count: int) -> tuple[float, ChargerCapabilities]:
+            watts = float(s.voltage_v) * count
+            return watts, ChargerCapabilities.build(
+                s, snap, _vehicle_amps(vehicle_a, vehicle_w, watts))
+
+        w_per_a, cap = raster(phases)
         if not cap.valid:
             return None
+        # with a released contactor weak sun is charged on one phase
+        both = release.phase and s.phase_mode == "auto" and vehicle_phases >= 2
+        options = [raster(1), (w_per_a, cap)] if both else [(w_per_a, cap)]
         plan_a = cap.floor(cap.max_a - s.plan_current_reserve_a) or cap.min_a
+
+        def compute(
+            request: PlanRequest, share: float, slots: list[SurplusSlot]
+        ) -> PlanResult:
+            return compute_plan(
+                plan_id=request.id, now=now, deadline=request.deadline,
+                need_kwh=request.need_kwh, slots=slots, share=share, w_per_a=w_per_a,
+                cap=cap, plan_a=plan_a, max_power_w=vehicle_w,
+                buffer=timedelta(minutes=s.deadline_buffer_min), phases=phases,
+                pv_max_kwh=request.pv_max_kwh, pv_options=options,
+                reserve_w=s.grid_reserve_w, boost_kwh=eng.boost_kwh())
+
+        return compute
+
+    def preview(self, eng: Engine, request: PlanRequest, now: datetime) -> PlanResult:
+        """Result of a plan on its own, active or not. Changes nothing."""
+        s, d = eng.settings, eng.decision
+        compute = d and self._planner(eng, eng.snapshot, eng.release, d, now)
+        if request.problem or d is None or not compute:
+            return PlanResult(
+                request.id, PlanStatus(request.problem or PlanStatus.UNREACHABLE),
+                request.deadline,
+                request.deadline - timedelta(minutes=s.deadline_buffer_min))
+        slots = self._slots(eng, now, request.deadline)
+        share = d.pv_share_pct
+        if s.auto_pv_share and eng.forecast_ok and request.need_kwh > 0:
+            share, _ = _auto_pct(compute, request, fill_like_yesterday(slots), 0)
+        result = compute(request, share / 100, slots)
+        self._complete(eng, result, request)
+        return result
+
+    @staticmethod
+    def _complete(eng: Engine, result: PlanResult, request: PlanRequest) -> None:
+        result.target_soc, result.target_kwh = request.target_soc, request.target_kwh
+        result.forecast_used = eng.forecast_ok
+        result.uncertainty_pct = round(
+            100 * eng.errors.uncertainty(eng.settings.uncertainty_pct), 1)
+        if result.achievable_kwh is not None and request.target_soc is not None:
+            gain = result.achievable_kwh / request.kwh_per_pct
+            result.achievable_soc = round((eng.planning_soc or 0) + gain, 1)
+
+    def _plan(
+        self, eng: Engine, snap: Snapshot, release: Release, d: ControlDecision,
+        now: datetime,
+    ) -> PlanResult | None:
+        s = eng.settings
+        if (compute := self._planner(eng, snap, release, d, now)) is None:
+            return None
+        auto = bool(s.auto_pv_share and eng.forecast_ok)
         best: PlanResult | None = None
+        chosen: PlanRequest | None = None
         for request in eng.plan_requests(now):
             if request.problem:
                 result = PlanResult(
                     request.id, PlanStatus(request.problem), request.deadline,
                     request.deadline - timedelta(minutes=s.deadline_buffer_min),
-                    request.target_soc, request.target_kwh,
                 )
             else:
-                share = 1.0
-                if s.auto_pv_share and eng.forecast_ok:
-                    full = self._compute(eng, request, now, 1.0, w_per_a, cap,
-                                         plan_a, vehicle_w, phases)
-                    if full.grid_kwh > 0.05 and full.need_kwh > 0:
-                        # not enough sun for the target: also use weak sunshine
-                        ratio = 100 * full.pv_kwh / full.need_kwh
-                        share = max(50, min(100, round(ratio / 5) * 5)) / 100
-                else:
-                    share = d.pv_share_pct / 100
-                result = self._compute(eng, request, now, share, w_per_a, cap,
-                                       plan_a, vehicle_w, phases)
-                if s.auto_pv_share and eng.forecast_ok:
-                    result.uncertainty_pct = round(
-                        100 * eng.errors.uncertainty(s.uncertainty_pct), 1)
-                    request.share = share
-                if result.achievable_kwh is not None and request.target_soc is not None:
-                    gain = result.achievable_kwh / request.kwh_per_pct
-                    result.achievable_soc = round((eng.planning_soc or 0) + gain, 1)
+                result = compute(
+                    request, 1.0 if auto else d.pv_share_pct / 100, self.slots)
             if best is None or _urgency(result) < _urgency(best):
-                best = result
-                if request.share is not None:
-                    d.pv_share_pct = request.share * 100
+                best, chosen = result, request
+        open_plan = chosen if best and best.need_kwh > 0 else None
+        if auto:
+            d.pv_share_source = "auto"
+            self._auto_share(eng, d, open_plan, compute, now)
+            if open_plan:
+                best = compute(open_plan, d.pv_share_pct / 100, self.slots)
+        if best and chosen:
+            self._complete(eng, best, chosen)
         return best
 
-    def _compute(
-        self, eng: Engine, request: Any, now: datetime, share: float, w_per_a: float,
-        cap: ChargerCapabilities, plan_a: float, vehicle_w: float, phases: int,
-    ) -> PlanResult:
-        s = eng.settings
-        result = compute_plan(
-            plan_id=request.id, now=now, deadline=request.deadline,
-            need_kwh=request.need_kwh, slots=self.slots, share=share, w_per_a=w_per_a,
-            cap=cap, plan_a=plan_a, max_power_w=vehicle_w,
-            buffer=timedelta(minutes=s.deadline_buffer_min), phases=phases,
-        )
-        result.target_soc, result.target_kwh = request.target_soc, request.target_kwh
-        result.forecast_used = eng.forecast_ok
-        result.uncertainty_pct = round(100 * eng.errors.uncertainty(s.uncertainty_pct), 1)
-        return result
+    def _auto_share(
+        self, eng: Engine, d: ControlDecision, plan: PlanRequest | None,
+        compute: Compute, now: datetime,
+    ) -> None:
+        """Lower the PV share until the plan needs no grid window, at most to 0.
 
-    def _share_without_plan(self, cap: ChargerCapabilities, w_per_a: float) -> float:
-        """Full PV if the forecast allows it, else down to 50 % on weak days."""
-        day = self.slots[:96]
-        best = max((slot.surplus_w for slot in day), default=0.0)
-        ratio = 100 * best / (cap.min_a * w_per_a)
-        return float(max(50, min(100, int(ratio / 5) * 5)))
+        Without a plan nothing must be bought, so the need up to the charge limit is
+        compared with one day and at least half is PV.
+        """
+        request = plan
+        if request is None:
+            need = eng.open_need_kwh()
+            if need is None or need <= 0.01:
+                d.pv_share_pct = 100.0
+                self.auto_share = None
+                return
+            request = PlanRequest("", now + timedelta(days=1), need)
+        forecast = eng.pv_forecast
+        key = (request.id, request.target_soc, request.target_kwh, request.pv_max_kwh
+               is None, plan and request.deadline, forecast and forecast.issued)
+        old = self.auto_share
+        if old is None or old["key"] != key or now >= old["until"]:
+            last = old["pct"] if old and old["key"][0] == request.id else None
+            pct, results = _auto_pct(
+                compute, request, fill_like_yesterday(self.slots),
+                0 if plan else 50, last)
+            full = results[100]
+            self.auto_share = old = {
+                "key": key, "until": now + SHARE_INTERVAL, "pct": pct,
+                "info": {
+                    "enough": full.window_kwh <= 0.3,
+                    "window": results[pct].window_kwh > 0.3, "plan": bool(plan),
+                    "need_kwh": round(full.need_kwh, 1),
+                    "pv_kwh": round(results[pct].pv_kwh, 1),
+                    "full_pv_kwh": round(full.pv_kwh, 1),
+                    "deadline": request.deadline,
+                    "assumed": any(x.net_w is None and x.start < request.deadline
+                                   for x in self.slots[96:]),
+                },
+            }
+        d.pv_share_pct = float(old["pct"])
+        d.params["auto_share"] = old["info"]
 
     # -- decision ---------------------------------------------------------
 
@@ -254,8 +339,18 @@ class Controller:
             return halt("current_range_invalid", "raster")
         if reason := eng.guest_finished(now):
             return halt(reason, "vehicle")
+        smart = eng.override is None and d.mode is Mode.SMART
+        if smart and d.plan and d.plan.target_soc is not None:
+            if d.plan.target_soc > eng.car_limit(snap):
+                d.warnings.append("plan_above_car_limit")
+            elif d.plan.target_soc > eng.soc_limit(snap):
+                d.warnings.append("plan_above_limit")
         if self._limit_reached(eng, snap):
-            return halt("limit_reached", "vehicle")
+            # above the limit only a plan with a higher target may charge
+            planned = self._plan_current(eng, d, cap, w_per_a, now) if smart else None
+            if planned is None:
+                action = (self._plan_action(d) if smart else None) or NextAction("none")
+                return halt("limit_reached", "vehicle", action.code, action.at)
 
         amps: float | None
         if eng.override is not None:
@@ -315,9 +410,24 @@ class Controller:
     ) -> float | None:
         s = eng.settings
         share = d.pv_share_pct / 100
-        candidate = None
-        if surplus is not None:
+        candidate, short = None, False
+        if surplus is not None and not self.limit_latched:
             candidate = pv_current(surplus, share, w_per_a, cap)
+            if candidate is not None and not self.pv.running and not eng.below_min:
+                # start only if the forecast expects the surplus to last
+                ahead = self._outlook(surplus, s.grid_reserve_w, now, STABLE_MINUTES)
+                mean = sum(ahead) / len(ahead)
+                short = mean <= 0 or mean < share * cap.min_a * w_per_a - 1e-6
+                if short:
+                    candidate = None
+        if eng.below_min:
+            # like the grid window: goes on without a break only if the sun allows it
+            self.pv.running = candidate is not None
+            self.pv.start_since = self.pv.stop_since = None
+            self._leave_grid()
+            d.reason, d.limit = "min_soc", "vehicle"
+            d.next_action = NextAction("min_soc")
+            return cap.max_a
         pv_a = self.pv.update(now, candidate, cap.min_a, s.start_delay_s, s.stop_delay_s)
 
         grid_a = self._plan_current(eng, d, cap, w_per_a, now)
@@ -329,6 +439,11 @@ class Controller:
                 d.reason, d.limit = "pv_charging", "pv"
                 return candidate
             return grid_a
+
+        if eng.continuous and (pv_a is None or candidate is None):
+            d.reason, d.limit = "continuous", "user"
+            d.next_action = self._plan_action(d) or NextAction("follow_pv")
+            return cap.min_a
 
         if pv_a is not None:
             if candidate is None:
@@ -351,6 +466,9 @@ class Controller:
         elif self.pv.start_since is not None:
             at = self.pv.start_since + timedelta(seconds=s.start_delay_s)
             stop("pv_wait_start", "pv", "start_pv", at)
+        elif short:
+            action = self._plan_action(d) or NextAction("wait_surplus")
+            stop("pv_short", "pv", action.code, action.at)
         else:
             action = self._plan_action(d) or NextAction("wait_surplus")
             stop("pv_insufficient", "pv", action.code, action.at)
@@ -403,40 +521,113 @@ class Controller:
             self.grid_plan = None
             self.endtime = EndTimeRegulator()
 
+    # -- outlook ----------------------------------------------------------
+
+    def _outlook(
+        self, measured: float, reserve: float, now: datetime, minutes: int,
+        fade: bool = False,
+    ) -> list[float]:
+        """Expected surplus: measured value plus the change in the forecast.
+
+        With ``fade`` the measured deviation from the forecast loses weight over
+        time, so that the forecast itself counts more the further ahead it is.
+        Without forecast the measured value is assumed to stay.
+        """
+        nets: list[float | None] = []
+        slots = iter(self.slots)
+        slot = next(slots, None)
+        for minute in range(0, minutes + 1, SAMPLE_MINUTES):
+            at = now + timedelta(minutes=minute)
+            while slot and slot.end <= at:
+                slot = next(slots, None)
+            net = slot.net_w if slot else None
+            nets.append(None if net is None else net - reserve)
+        base = nets[0]
+        result = []
+        for index, net in enumerate(nets):
+            if base is None or net is None:
+                result.append(measured)
+                continue
+            weight = math.exp(-index * SAMPLE_MINUTES / FADE_MINUTES) if fade else 1.0
+            result.append(net + weight * (measured - base))
+        return result
+
     # -- phases -----------------------------------------------------------
 
     def _phase_strategy(
-        self, eng: Engine, release: Release, d: ControlDecision,
-        cap: ChargerCapabilities, vehicle_phases: int, surplus: float | None,
-        now: datetime,
+        self, eng: Engine, snap: Snapshot, release: Release, d: ControlDecision,
+        surplus: float | None, now: datetime,
     ) -> None:
+        """Change phases only if measurement and forecast both favour it."""
         s = eng.settings
         if s.phase_mode != "auto":
             d.phases_target = int(s.phase_mode)
-            if d.phases_target != d.phases_active and not release.phase:
-                d.warnings.append("phase_switch_locked")
+            if d.phases_target != d.phases_active:
+                if release.phase:
+                    self._before_start(eng, snap, d, d.phases_target, now)
+                else:
+                    d.warnings.append("phase_switch_locked")
             return
         if not release.phase:
             return
+        # the car itself ended or paused charging although it is allowed to charge
+        finished = flag(snap.enabled) is True and snap.charger_state.value in (
+            ChargerState.COMPLETED, ChargerState.PAUSED_VEHICLE)
+        if d.enable is not True or snap.charger_state.value == ChargerState.CHARGING:
+            self.car_done = False
+        rest = self._rest(eng, snap, d, finished, now)
+        self.car_done = self.car_done or (rest and finished)
+        if rest or finished or self.car_done:
+            self.up_since = self.down_since = None
+            return
+        vehicle_phases, vehicle_a, vehicle_w = eng.vehicle_limits()
         want_grid = d.enable and d.reason in ("plan_grid", "plan_grid_max", "fast",
-                                              "override")
-        volt, share = float(s.voltage_v), d.pv_share_pct / 100
-        p1_min, p1_max = cap.min_a * volt, cap.max_a * volt
-        p3_min = p1_min * max(vehicle_phases, 1)
-        up = down = False
-        if d.phases_active == 1 and vehicle_phases >= 2:
-            if want_grid:
+                                              "override", "min_soc")
+        if want_grid:
+            self.up_since = self.down_since = None
+            if d.phases_active == 1 and vehicle_phases >= 2 and not self._before_start(
+                eng, snap, d, 3, now
+            ):
                 d.phases_target = 3
-                return
-            enough = surplus is not None and surplus >= max(share, 0.01) * p3_min
-            up = enough and surplus is not None and surplus > p1_max * 1.05 and (
-                self._phase_gain(eng, p1_max) >= MIN_PHASE_GAIN_KWH)
-        elif d.phases_active == 3 and not want_grid:
-            down = vehicle_phases == 1 or (
-                surplus is not None
-                and surplus < share * p3_min
-                and surplus >= share * p1_min
-            )
+            return
+        if surplus is None or vehicle_phases < 2 or d.reason in IDLE_REASONS:
+            self.up_since = self.down_since = None
+            return
+
+        share = d.pv_share_pct / 100
+        ahead = self._outlook(surplus, s.grid_reserve_w, now, PHASE_MINUTES, fade=True)
+
+        def benefit(phases: int) -> tuple[float, float, float]:
+            """PV minus grid energy: (now in W, PV kWh, grid kWh next hour)."""
+            w_per_a = float(s.voltage_v) * min(phases, vehicle_phases)
+            cap = ChargerCapabilities.build(
+                s, snap, _vehicle_amps(vehicle_a, vehicle_w, w_per_a))
+
+            def split(watts: float) -> tuple[float, float]:
+                amps = pv_current(watts, share, w_per_a, cap)
+                if amps is None:
+                    amps = cap.min_a if eng.continuous and cap.valid else 0.0
+                solar = min(amps * w_per_a, max(0.0, watts))
+                return solar, amps * w_per_a - solar
+
+            pv, grid = split(surplus)
+            hours = PHASE_MINUTES / 60 / len(ahead) / 1000
+            parts = [split(watts) for watts in ahead]
+            return (pv - grid, sum(p for p, _ in parts) * hours,
+                    sum(g for _, g in parts) * hours)
+
+        one, three = benefit(1), benefit(3)
+        gain = (three[1] - three[2]) - (one[1] - one[2])
+        d.params["phase_compare"] = {
+            "pv1_kwh": round(one[1], 2), "grid1_kwh": round(one[2], 2),
+            "pv3_kwh": round(three[1], 2), "grid3_kwh": round(three[2], 2),
+        }
+        up = (d.phases_active == 1 and d.enable is True and three[0] > one[0]
+              and gain >= MIN_PHASE_GAIN_KWH)
+        down = d.phases_active == 3 and one[0] > three[0] and gain <= -MIN_PHASE_GAIN_KWH
+        if (up or down) and self._before_start(eng, snap, d, 3 if up else 1, now):
+            self.up_since = self.down_since = None
+            return
         self.up_since = (self.up_since or now) if up else None
         self.down_since = (self.down_since or now) if down else None
         for since, delay, target in (
@@ -446,24 +637,81 @@ class Controller:
             if since is None:
                 continue
             at = since + timedelta(seconds=delay)
-            if eng.fsm.last_switch:
-                at = max(at, eng.fsm.last_switch
-                         + timedelta(seconds=s.phase_min_interval_s))
+            if allowed := eng.fsm.next_allowed(snap, s):
+                at = max(at, allowed)
             if now >= at:
                 d.phases_target = target
-            else:
+            elif at < d.params.get("phase_change_at", at + timedelta(seconds=1)):
                 d.params["phase_change_at"] = at
                 d.params["phase_change_to"] = target
 
-    def _phase_gain(self, eng: Engine, p1_max: float) -> float:
-        """Extra PV energy of 3P within the next hour according to forecast."""
-        if not eng.forecast_ok:
-            return MIN_PHASE_GAIN_KWH  # measured surplus alone decides
-        return sum(
-            max(0.0, slot.surplus_w - p1_max)
-            * (slot.end - slot.start).total_seconds() / 3_600_000
-            for slot in self.slots[:4]
-        )
+
+    @staticmethod
+    def _before_start(
+        eng: Engine, snap: Snapshot, d: ControlDecision, target: int, now: datetime
+    ) -> bool:
+        """Choose the phases before charging starts, not in between.
+
+        A short remaining pause is waited for, otherwise the session would begin
+        with the wrong phases.
+        """
+        if not (d.enable is True and flag(snap.enabled) is False):
+            return False
+        d.phases_target = target
+        allowed = eng.fsm.next_allowed(snap, eng.settings)
+        if allowed and now < allowed and eng.release.control:
+            d.phases_target = d.phases_active
+            d.enable, d.current_a = False, None
+            d.reason, d.limit = "phase_switching", "phase"
+            d.params["phase_change_at"], d.params["phase_change_to"] = allowed, target
+        return True
+
+    def _rest(
+        self, eng: Engine, snap: Snapshot, d: ControlDecision, finished: bool,
+        now: datetime,
+    ) -> bool:
+        """Back to one phase, the resting position, some time after charging."""
+        s = eng.settings
+        idle = d.enable is False and flag(snap.enabled) is False
+        if d.phases_active == 1 or not (idle or finished):
+            self.idle_since = None
+            return False
+        self.idle_since = self.idle_since or now
+        if d.reason == "pv_wait_start":  # about to start, decided there
+            return False
+        at = self.idle_since + timedelta(seconds=s.phase_idle_delay_s)
+        if allowed := eng.fsm.next_allowed(snap, s, resting=True):
+            at = max(at, allowed)
+        if now < at:
+            d.params["phase_change_at"], d.params["phase_change_to"] = at, 1
+            return False
+        d.phases_target = 1
+        d.params["phase_rest"] = True
+        return True
+
+
+def _auto_pct(
+    compute: Compute, request: PlanRequest, slots: list[SurplusSlot], low: int,
+    last: int | None = None,
+) -> tuple[int, dict[int, PlanResult]]:
+    """Highest PV share that needs no grid window before the departure.
+
+    Lowering the share starts charging with weaker sun. If even ``low`` needs a
+    window the sun is too weak anyway, so all of it is used.
+    """
+    results = {pct: compute(request, pct / 100, slots) for pct in range(low, 101, 10)}
+    free = [p for p, x in results.items() if x.window_kwh <= 0.05]
+    # small forecast changes must not move the share up and down
+    if (last in results and results[last].window_kwh <= 0.3
+            and (not free or max(free) - last <= 10)):
+        return last, results
+    if free:
+        return max(free), results
+    if low == 0:
+        return 0, results
+    # without a plan nothing has to be bought: only as low as it is useful
+    least = min(x.grid_kwh for x in results.values())
+    return max(p for p, x in results.items() if x.grid_kwh <= least + 0.1), results
 
 
 def _urgency(plan: PlanResult) -> tuple[int, datetime]:

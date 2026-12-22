@@ -1,0 +1,76 @@
+# Installation in ein laufendes Home Assistant
+
+**Voraussetzung:** Home Assistant 2026.12 oder neuer. Mit älteren Versionen ist die Integration nicht getestet.
+
+> Die Software lief bisher nur mit virtuellen Geräten, nicht mit einer echten Wallbox. Sie startet deshalb im Beobachtungsmodus und sendet nichts, bis du die Steuerung selbst freigibst.
+
+## 1. Sicherung anlegen
+
+**Einstellungen → System → Sicherungen → Jetzt sichern.**
+
+## 2. Dateien kopieren
+
+1. Das Paket `ha_smart_charging-2.1.0.zip` entpacken. Darin liegt der Ordner `ha_smart_charging`.
+2. Den Ordner nach `/config/custom_components/` kopieren. Fehlt `custom_components`, lege den Ordner an.
+   - **Home Assistant OS:** mit der App (früher Add-on) *Samba share* unter `\\homeassistant.local\config`, oder mit *Studio Code Server* oder *File editor*.
+   - **Docker:** in den Ordner, der im Container als `/config` eingebunden ist.
+3. Prüfen: Die Datei `/config/custom_components/ha_smart_charging/manifest.json` muss existieren. Ein doppelter Ordner (`ha_smart_charging/ha_smart_charging`) ist der häufigste Fehler.
+4. Home Assistant **neu starten**. Neu laden der Konfiguration genügt nicht.
+
+Das Test Lab ist optional: `ha_smart_charging_test_lab-2.1.0.zip` genauso nach `custom_components` kopieren. Es braucht die Hauptintegration daneben.
+
+## 3. Integration einrichten
+
+**Einstellungen → Geräte & Dienste → Integration hinzufügen → HA Smart Charging**
+
+1. **Ladepunkt:** Name vergeben. Beim Shelly TopAC den Adapter *Shelly TopAC* und das Shelly-Gerät wählen. Die Wallbox muss dafür in der offiziellen Shelly-Integration eingerichtet sein. Meldet der Dialog fehlende Entitäten, *Allgemeine Entitäten* wählen.
+2. **Wallbox:** Vorschläge prüfen. Ladefreigabe, Sollstrom, Ladezustand und Ladeleistung sind Pflicht.
+3. **Netz und PV:** Netzleistung mit **Bezug positiv, Einspeisung negativ**. Ist es umgekehrt, *Vorzeichen umkehren* einschalten. Einen möglichst direkten Messwert nehmen, denn die Regelung glättet selbst. Er muss mindestens alle 90 s aktualisiert werden.
+4. **Prognosen:** Forecast.Solar-Anlagen auswählen, optional eine Verbrauchsprognose ohne Autoladen.
+
+## 4. Karte ins Dashboard
+
+**Dashboard → Bearbeiten → Karte hinzufügen → Manuell**
+
+```yaml
+type: custom:ha-smart-charging-card
+```
+
+Die JavaScript-Datei bindet die Integration selbst ein. Erscheint „Custom element doesn't exist“, die Seite im Browser neu laden, in der App die App neu starten.
+
+Danach auf der Karte **Einstellungen → Fahrzeuge** öffnen: Batteriegröße, Sensor für den Ladestand, Ladelimit und Mindestladung eintragen.
+
+## 5. Beobachten, noch ohne Steuerung
+
+Einige Tage mitlaufen lassen. Unter **Befehle** steht, was gesendet worden wäre, unter **Warum?** die Begründung. Prüfen:
+
+- Zeigt der Energiefluss Bezug und Einspeisung richtig herum?
+- Stimmen Ladeleistung, Ladestand und Phasenzahl?
+- Kommt die Prognose an? (**Einstellungen → Prognosen**)
+
+## 6. Steuerung freigeben
+
+1. **Andere Steuerungen abschalten.** evcc, Automationen oder die Shelly-Zeitpläne dürfen die Wallbox nicht gleichzeitig regeln.
+2. An der Wallbox prüfen: Stromgrenzen, sofortiger Ladestopp, Rückmeldungen. Beim ersten Mal danebenstehen.
+3. Karte → **Einstellungen → Ladepunkt → Inbetriebnahme dokumentieren**, dann **Wallbox steuern** einschalten.
+4. Zuerst mit **Smart** und wenig Strom testen, dann **Aus** drücken und nachsehen, ob das Laden wirklich endet.
+
+**Schütz für L2/L3:** erst einrichten, wenn Herstellerfreigabe, Prüfung durch eine Elektrofachkraft, unabhängige Verriegelung und echte Schützrückmeldung vorliegen. Zuordnung unter **Geräte & Dienste → HA Smart Charging → Konfigurieren → Externes Schütz**. Ohne diese Freigabe regelt die Integration nur den Strom.
+
+## Aktualisieren
+
+Laden beenden, den Ordner `ha_smart_charging` durch den neuen ersetzen und Home Assistant neu starten. Fahrzeuge, Pläne und Einstellungen bleiben erhalten.
+
+## Zurück
+
+- **Nur anhalten:** Karte → **Einstellungen → Ladepunkt → Wallbox steuern** ausschalten. Danach die Wallbox von Hand oder mit der bisherigen Steuerung bedienen.
+- **Entfernen:** Integration unter **Geräte & Dienste** löschen, die Karte aus dem Dashboard nehmen, den Ordner löschen und neu starten. Dabei gehen die gespeicherten Fahrzeuge und Pläne verloren.
+
+## Wenn etwas nicht klappt
+
+| Problem | Lösung |
+|---|---|
+| Integration wird nicht gefunden | Ordner prüfen (Schritt 2.3), neu starten, Protokoll unter **Einstellungen → System → Protokolle** ansehen |
+| Karte zeigt „Kein Ladepunkt eingerichtet“ | Schritt 3 nachholen |
+| PV-Laden startet nicht | **Warum?** öffnen. Häufig ist das Vorzeichen falsch oder der Netzsensor zu selten aktualisiert |
+| Laden ist gesperrt | Anlage prüfen, dann auf der Karte quittieren |

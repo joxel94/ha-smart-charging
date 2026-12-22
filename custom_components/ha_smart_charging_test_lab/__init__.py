@@ -20,7 +20,7 @@ from homeassistant.helpers.typing import ConfigType
 from custom_components import ha_smart_charging as product
 from custom_components.ha_smart_charging.core.settings import SettingsError
 
-from .const import CARD_FILE, DOMAIN, FRONTEND_URL, SHARED_URL, VERSION
+from .const import CARD_FILE, DOMAIN, FRONTEND_URL
 from .coordinator import TestLabCoordinator
 from .simulation import EngineError, SimulationError
 
@@ -41,12 +41,14 @@ SERVICES: dict[str, dict[Any, Any]] = {
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    shared = Path(product.__file__).parent / "frontend"
+    own, shared = Path(__file__).parent / "frontend", product.FRONTEND
+    digest = await hass.async_add_executor_job(product.frontend_hash, own, shared)
+    url = f"{FRONTEND_URL}/{digest}"
     await hass.http.async_register_static_paths([
-        StaticPathConfig(FRONTEND_URL, str(Path(__file__).parent / "frontend"), False),
-        StaticPathConfig(SHARED_URL, str(shared), False),
+        StaticPathConfig(f"{url}/shared", str(shared), False),
+        StaticPathConfig(url, str(own), False),
     ])
-    add_extra_js_url(hass, f"{FRONTEND_URL}/{CARD_FILE}?v={VERSION}")
+    add_extra_js_url(hass, f"{url}/{CARD_FILE}")
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_command)
 

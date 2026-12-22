@@ -6,7 +6,7 @@ differ only in the snapshot source and the command sink.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -31,7 +31,7 @@ from .models import (
 )
 from .phase_fsm import PhaseSwitch
 from .pipeline import CommandPipeline, CommandSink
-from .planner import ac_energy_kwh, next_deadline
+from .planner import PlanRequest, ac_energy_kwh, next_deadline
 from .settings import Settings
 from .validation import flag, is_stale, number
 
@@ -44,18 +44,6 @@ VEHICLE_PLUG_STATES = {
 
 class EngineError(ValueError):
     """Refused user action with a translatable code."""
-
-
-@dataclass(slots=True)
-class PlanRequest:
-    id: str
-    deadline: datetime
-    need_kwh: float = 0.0
-    target_soc: float | None = None
-    target_kwh: float | None = None
-    kwh_per_pct: float = 1.0
-    problem: str | None = None
-    share: float | None = None
 
 
 @dataclass(slots=True)
@@ -101,6 +89,7 @@ class Engine:
         self.vehicle_id: str | None = None
         self.guest: GuestSession | None = None
         self.override: Override | None = None
+        self.continuous_once = False
         self.session: ChargeSession | None = None
         self.meter = EnergyMeter()
         self.errors = ErrorTracker()
@@ -115,6 +104,7 @@ class Engine:
         self.soc_meter = 0.0
         self.planning_soc: float | None = None
         self.decision: ControlDecision | None = None
+        self.below_min = self.min_done = False
         self.snapshot = Snapshot()
         self.release = Release()
 
@@ -144,10 +134,40 @@ class Engine:
             return v.phases, v.max_current_a, v.max_power_w
         return 3, float("inf"), float("inf")
 
+    @property
+    def continuous(self) -> bool:
+        """Smart charges without interruption, at least with minimum current."""
+        return self.continuous_once or bool(self.vehicle and self.vehicle.continuous)
+
     def soc_limit(self, snap: Snapshot) -> float:
         own = self.vehicle.limit_soc if self.vehicle else 100.0
+        return min(own, self.car_limit(snap))
+
+    def _min_soc(self) -> float:
+        if (v := self.vehicle) is None:
+            return 0.0
+        return min(v.min_soc, self.soc_limit(self.snapshot))
+
+    def boost_kwh(self) -> float:
+        """Energy that is charged at once because of the minimum charge."""
+        if not self.below_min or self.planning_soc is None or self.vehicle is None:
+            return 0.0
+        return ac_energy_kwh(self._min_soc(), self.planning_soc,
+                             self.vehicle.capacity_kwh, self.vehicle.efficiency)
+
+    def _check_min(self) -> None:
+        """Below the minimum charge; a new start needs one percent less again."""
+        low, soc = self._min_soc(), self.planning_soc
+        if soc is None or low <= 0 or soc >= low:
+            self.min_done = self.min_done or self.below_min
+            self.below_min = False
+        elif not self.min_done or soc < low - 1:
+            self.below_min, self.min_done = True, False
+
+    @staticmethod
+    def car_limit(snap: Snapshot) -> float:
         car = number(snap.vehicle_limit_soc)
-        return own if car is None else min(own, car)
+        return 100.0 if car is None else car
 
     @staticmethod
     def is_connected(snap: Snapshot) -> bool | None:
@@ -187,20 +207,51 @@ class Engine:
         for plan in self.plans.values():
             if plan.vehicle_id != v.id:
                 continue
-            if (deadline := next_deadline(plan, now, self.tz)) is None:
-                continue
-            request = PlanRequest(
-                plan.id, deadline, target_soc=plan.target_soc,
-                kwh_per_pct=v.capacity_kwh / v.efficiency / 100,
-            )
-            if self.planning_soc is None:
-                request.problem = PlanStatus.NO_SOC
-            else:
-                target = min(plan.target_soc, self.soc_limit(self.snapshot))
-                request.need_kwh = ac_energy_kwh(
-                    target, self.planning_soc, v.capacity_kwh, v.efficiency)
-            requests.append(request)
+            if request := self._plan_request(plan, v, now):
+                requests.append(request)
         return requests
+
+    def _plan_request(
+        self, plan: ChargePlan, v: VehicleProfile, now: datetime
+    ) -> PlanRequest | None:
+        if (deadline := next_deadline(plan, now, self.tz)) is None:
+            return None
+        request = PlanRequest(
+            plan.id, deadline, target_soc=plan.target_soc,
+            kwh_per_pct=v.capacity_kwh / v.efficiency / 100,
+        )
+        if self.planning_soc is None:
+            request.problem = PlanStatus.NO_SOC
+            return request
+        # the own limit only stops PV charging, the car's limit is final
+        target = min(plan.target_soc, self.car_limit(self.snapshot))
+        request.pv_max_kwh = ac_energy_kwh(
+            self.soc_limit(self.snapshot), self.planning_soc,
+            v.capacity_kwh, v.efficiency)
+        request.need_kwh = ac_energy_kwh(
+            target, self.planning_soc, v.capacity_kwh, v.efficiency)
+        return request
+
+    def preview_plan(self, plan: ChargePlan, now: datetime) -> dict[str, Any]:
+        """What a plan would do, also before it is saved or active."""
+        if (v := self.vehicle) is None or plan.vehicle_id != v.id:
+            raise EngineError("unknown_vehicle")
+        if not plan.weekdays and not plan.date:
+            raise EngineError("plan_needs_date")
+        request = self._plan_request(replace(plan, enabled=True), v, now)
+        if request is None:
+            raise EngineError("deadline_in_past")
+        return dict(jsonable(self.controller.preview(self, request, now)))
+
+    def open_need_kwh(self) -> float | None:
+        """Energy up to the charge limit or guest target, None when unknown."""
+        if self.guest:
+            goal = self.guest.target_kwh
+            return None if goal is None else max(0.0, goal - self.guest_kwh())
+        if (v := self.vehicle) is None or self.planning_soc is None:
+            return None
+        return ac_energy_kwh(self.soc_limit(self.snapshot), self.planning_soc,
+                             v.capacity_kwh, v.efficiency)
 
     # -- control cycle ----------------------------------------------------
 
@@ -216,6 +267,7 @@ class Engine:
         self._track_soc(now, snap)
         self._track_session(now, snap, min(120.0, max(0.0, dt)), gained, power)
         self._expire(now)
+        self._check_min()
 
         if release.control and release.phase:
             self.fsm.supervise(now, snap, self.settings)
@@ -229,7 +281,8 @@ class Engine:
         if decision.phases_target != decision.phases_active:
             if not (release.control and release.phase):
                 wish = decision.phases_target
-            elif self.fsm.can_request(now, snap, self.settings):
+            elif self.fsm.can_request(
+                now, snap, self.settings, "phase_rest" in decision.params):
                 self.fsm.request(decision.phases_target, now)
             elif not self.fsm.busy and not self.fsm.locked:
                 decision.warnings.append("phase_switch_waiting")
@@ -287,6 +340,8 @@ class Engine:
             # a guest may be prepared before plugging in, so only unplugging ends it
             if self.session is not None and self.guest:
                 self.end_guest()
+            if self.session is not None:
+                self.continuous_once = False
             self.session = None
             return
         if self.session is None:
@@ -317,6 +372,7 @@ class Engine:
         self.controller.reset()
         self.pipeline.invalidate()
         self.override = None
+        self.continuous_once = False
         self.soc = self.planning_soc = None
         self.soc_meter = self.meter.total_kwh
 
@@ -368,7 +424,23 @@ class Engine:
         self.mode = Mode.SMART
         self.controller.reset()
 
+    def set_continuous(self, value: str) -> None:
+        """``off``, ``once`` (until unplugged) or ``always`` (saved per vehicle)."""
+        if value == "always" and self.vehicle is None:
+            raise EngineError("no_saved_vehicle")
+        self.continuous_once = value == "once"
+        if self.vehicle:
+            self.vehicle.continuous = value == "always"
+
+    def set_limit(self, limit_soc: float) -> None:
+        if self.vehicle is None:
+            raise EngineError("no_saved_vehicle")
+        self.vehicle.limit_soc = limit_soc
+        self.controller.limit_latched = False
+
     def save_vehicle(self, vehicle: VehicleProfile) -> None:
+        if vehicle.min_soc > vehicle.limit_soc:
+            raise EngineError("min_above_limit")
         self.vehicles[vehicle.id] = vehicle
         if self.vehicle_id is None and self.guest is None:
             self.select_vehicle(vehicle.id)
@@ -405,6 +477,30 @@ class Engine:
 
     # -- views and persistence --------------------------------------------
 
+    def flow(self, now: datetime) -> dict[str, float | None]:
+        """Balanced power split: PV + import = house + car + export.
+
+        The grid meter is the reference. The house is calculated from PV; only
+        without PV measurement a house sensor is used to calculate PV instead.
+        """
+        snap, age = self.snapshot, self.settings.max_measurement_age_s
+        empty = dict.fromkeys(("pv_w", "import_w", "house_w", "car_w", "export_w"))
+        grid, car = number(snap.grid_w, now, age), number(snap.power_w)
+        if car is None and flag(snap.enabled) is False:
+            car = 0.0
+        if grid is None or car is None:
+            return empty
+        car, pv, house = max(0.0, car), number(snap.pv_w), number(snap.house_w)
+        result = {**empty, "import_w": max(0.0, grid), "export_w": max(0.0, -grid),
+                  "car_w": car}
+        if pv is not None:
+            house = max(0.0, grid + max(0.0, pv) - car)
+        elif house is None:
+            return result
+        # readings arrive at different times: PV closes the balance, never below 0
+        pv = max(0.0, house + car - grid)
+        return {**result, "pv_w": pv, "house_w": pv + grid - car}
+
     def view(self, now: datetime) -> dict[str, Any]:
         """Complete JSON state for the user interface."""
         session = None
@@ -417,21 +513,23 @@ class Engine:
         guest = None
         if self.guest:
             guest = {**jsonable(self.guest), "charged_kwh": round(self.guest_kwh(), 3)}
-        horizon = [
-            {"start": x.start, "pv_w": x.pv_w, "load_w": x.load_w,
-             "surplus_w": x.surplus_w}
-            for x in self.controller.slots[:144]
-        ]
+        past, horizon = (
+            [{"start": x.start, "pv_w": x.pv_w, "load_w": x.load_w,
+              "surplus_w": x.surplus_w} for x in slots[:144]]
+            for slots in (self.controller.past, self.controller.slots))
         data = {
             "now": now, "charge_point": self.charge_point, "mode": self.mode,
             "timezone": str(self.tz), "vehicles": list(self.vehicles.values()),
             "vehicle_id": self.vehicle_id, "guest": guest,
             "guest_profiles": list(self.guest_profiles.values()),
             "plans": list(self.plans.values()), "override": self.override,
-            "session": session, "soc": self.soc,
+            "continuous": "once" if self.continuous_once
+            else "always" if self.continuous else "off",
+            "flow": self.flow(now), "session": session, "soc": self.soc,
             "soc_estimate": None if self.planning_soc is None
             else round(self.planning_soc, 1),
-            "soc_limit": self.soc_limit(self.snapshot),
+            "soc_limit": self.soc_limit(self.snapshot), "below_min": self.below_min,
+            "car_limit": number(self.snapshot.vehicle_limit_soc),
             "decision": self.decision, "measured": self.snapshot,
             "release": self.release, "phase": self.fsm,
             "settings": self.settings.as_dict(),
@@ -444,6 +542,7 @@ class Engine:
                 "uncertainty_pct": round(
                     100 * self.errors.uncertainty(self.settings.uncertainty_pct), 1),
                 "learned_hours": len(self.errors.errors), "slots": horizon,
+                "past": past,
             },
             "journal": self.pipeline.journal[-100:],
         }
@@ -455,6 +554,7 @@ class Engine:
             "vehicle_id": self.vehicle_id, "plans": list(self.plans.values()),
             "guest": self.guest, "guest_profiles": self.guest_profiles,
             "override": self.override, "session": self.session, "meter": self.meter,
+            "continuous_once": self.continuous_once,
             "forecast_errors": self.errors.errors, "phase": self.fsm,
             "settings": self.settings.as_dict(), "journal": self.pipeline.journal,
             "soc": self.soc, "soc_meter": self.soc_meter,
@@ -476,6 +576,7 @@ class Engine:
             ("guest", GuestSession), ("override", Override), ("session", ChargeSession),
         ):
             setattr(self, key, from_dict(cls, data[key]) if data.get(key) else None)
+        self.continuous_once = bool(data.get("continuous_once"))
         if data.get("meter"):
             self.meter = from_dict(EnergyMeter, data["meter"])
         self.errors.errors = list(data.get("forecast_errors", []))

@@ -9,3 +9,4 @@ docker/config/*
 !docker/config/mock_wallbox.yaml
 !docker/config/ui-lovelace.yaml
 tests/ui/output/
+dist/

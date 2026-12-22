@@ -63,6 +63,8 @@ class TestLabCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_perform(self, action: str, data: dict[str, Any]) -> Any:
         async with self._lock:
+            if action == "preview_plan":  # read only, no new state for the card
+                return self.simulation.preview(data)
             result = await self.simulation.perform(action, data)
             self._store.async_delay_save(self._dump, 5)
             self.async_set_updated_data(self.simulation.view())

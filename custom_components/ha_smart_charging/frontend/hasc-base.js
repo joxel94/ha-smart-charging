@@ -37,13 +37,21 @@ function sync(from, to) {
   while (from.childNodes.length > next.length) from.lastChild.remove();
 }
 
+const ICONS = {
+  sun: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10M11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM4.2 5.6l1.4-1.4 2.8 2.8L7 8.4zM15.6 17l1.4-1.4 2.8 2.8-1.4 1.4zM4.2 18.4 7 15.6 8.4 17l-2.8 2.8zM15.6 7l2.8-2.8 1.4 1.4L17 8.4z",
+  grid: "M9 2h6l1 5h5v2h-4.6l.6 3h4v2h-3.6L19 22h-2.1l-.6-3H7.7l-.6 3H5l1.6-8H3v-2h4l.6-3H3V7h5zm1.6 2-.6 3h4l-.6-3zM9.6 9 9 12h6l-.6-3zm-1 5-.6 3h8l-.6-3z",
+  house: "M12 3 2 12h3v8h6v-6h2v6h6v-8h3z",
+  trash: "M9 3h6l1 2h4v2H4V5h4zM6 8h12l-1 13H7zm3 2 .5 9H11l-.4-9zm4.400 0-.4 9h1.500l.5-9z",
+  car: "M5 11 6.5 6.5h11L19 11m-1.5 5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3m-11 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3M18.9 6c-.2-.6-.8-1-1.4-1h-11c-.7 0-1.2.4-1.4 1L3 12v8a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h12v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-8z",
+};
+const icon = (name) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="${ICONS[name]}"/></svg>`;
 const VEHICLE_FIELDS = [
-  ["capacity_kwh", "number", "kWh", 1, 300, 0.1, 60], ["limit_soc", "number", "%", 10, 100, 1, 100],
+  ["capacity_kwh", "number", "kWh", 1, 300, 0.1, 60], ["min_soc", "number", "%", 0, 100, 1, 0], ["limit_soc", "number", "%", 10, 100, 1, 100],
   ["default_target_soc", "number", "%", 10, 100, 1, 80], ["max_current_a", "number", "A", 6, 32, 1, 16],
   ["max_power_w", "number", "W", 1380, 22000, 10, 11000], ["efficiency", "number", "", 0.5, 1, 0.01, 0.9],
 ];
 const TABS = ["chargepoint", "smart", "planning", "vehicles", "forecast", "diagnostics"];
-const PHASE_KEYS = ["phase_mode", "phase_up_delay_s", "phase_down_delay_s", "phase_min_interval_s", "phase_settle_s", "phase_timeout_s"];
+const PHASE_KEYS = ["phase_mode", "phase_up_delay_s", "phase_down_delay_s", "phase_min_interval_s", "phase_idle_interval_s", "phase_idle_delay_s", "phase_settle_s", "phase_timeout_s"];
 
 export class HascBase extends HTMLElement {
   domain = "ha_smart_charging";
@@ -55,11 +63,14 @@ export class HascBase extends HTMLElement {
     this.main = this.shadowRoot.getElementById("main");
     this.dialog = this.shadowRoot.querySelector("dialog");
     this.t = translator("de");
+    this.drafts = {};
+    this.saving = {};
     this.ui = { tab: "chargepoint", type: "", status: "", seq: 0 };
     this.dialog.addEventListener("close", () => { this.open = null; this.render(); });
     this.dialog.addEventListener("click", (e) => { if (e.target === this.dialog) this.dialog.close(); });
     for (const type of ["click", "change", "input", "submit"])
       this.shadowRoot.addEventListener(type, (e) => this.handle(type, e));
+    this.shadowRoot.addEventListener("focusout", (e) => { const { act, id } = e.target.dataset || {}; if (act === "plan_time" && this.drafts[id]) this.savePlan(id); });
     this.shadowRoot.addEventListener("pointermove", (e) => this.hover(e));
     this.shadowRoot.addEventListener("pointerout", (e) => { if (e.target.closest?.(".chart")) this.hover(null); });
   }
@@ -162,6 +173,8 @@ export class HascBase extends HTMLElement {
     if (!this._hass) return;
     morph(this.main, this.view ? this.page() : `<div class="card"><p>${this.t(this.missing ? this.missingText : "loading")}</p></div>`);
     if (this.open && this.view) morph(this.dialog.firstElementChild, this.dialogHtml());
+    const width = (this.open ? this.dialog : this.main).querySelector(".chart")?.clientWidth;
+    if (width && Math.abs(width - (this.chartWidth || 640)) > 8) { this.chartWidth = width; this.render(); }
   }
   missingText = "not_found";
   page() { return this.card(); }
@@ -177,7 +190,7 @@ export class HascBase extends HTMLElement {
         <h2>${esc(v.name)}</h2>${badge}
         <button class="icon plain" data-open="settings" aria-label="${t("settings")}" title="${t("settings")}">${GEAR}</button></header>
       ${v.phase.state === "fault_lockout" ? `<div class="note bad" role="alert"><p><b>${t("p_fault_lockout")}:</b> ${t(`f_${v.phase.fault}`)}</p><button data-open="ack">${t("acknowledge")}</button></div>` : ""}
-      <div class="seg" role="group" aria-label="${t("mode")}">${["off", "smart", "fast"].map((m) => `<button data-act="set_mode" data-mode="${m}" aria-pressed="${v.mode === m}" ${this.busy === "set_mode" ? "disabled" : ""}>${t(m)}</button>`).join("")}</div>
+      ${this.flowBox()}${this.modeBox()}
       ${v.override ? `<div class="note row wrap"><p class="grow"><b>${t("continuous_active")}</b> ${v.override.until ? `${t("until")} ${this.time(v.override.until)}` : ""} ${v.override.limit_kwh ? `${t("until")} ${this.n(v.override.limit_kwh, 1)} kWh` : ""}</p><button data-act="cancel_override">${t("stop")}</button></div>` : ""}
       <div class="stats num">
         <div class="stat"><span class="muted">${t("power")}</span><b>${this.big(this.reading("power_w"))}</b></div>
@@ -185,9 +198,31 @@ export class HascBase extends HTMLElement {
         <div class="stat"><span class="muted">${t("duration")}</span><b>${this.span(s?.charging_s)} <small>h</small></b></div></div>
       ${this.vehicleBox()}${this.planRow()}${this.statusBox()}
       <div class="actions"><button data-open="plan">${t("plan")}</button><button data-open="settings">${t("settings")}</button><button data-open="why">${t("why")}</button><button data-open="commands">${t("commands")}</button></div>
-      ${v.override ? "" : `<button data-open="override" ${v.mode === "off" ? "disabled" : ""}>${t("continuous")} …</button>`}
+      ${v.override ? "" : `<button data-open="override" ${v.mode === "off" ? "disabled" : ""}>${t("fast_until")} …</button>`}
       ${this.message && !this.open ? `<div class="toast" role="status">${esc(this.message)}</div>` : ""}
     </section>`;
+  }
+  modeBox() {
+    const { view: v, t } = this, open = this.ui.smartMenu ?? (v.mode === "smart" && v.continuous !== "off");
+    const button = (m) => `<button data-act="set_mode" data-mode="${m}" aria-pressed="${v.mode === m}" ${this.busy === "set_mode" ? "disabled" : ""}>${t(m)}</button>`;
+    const choice = (c) => `<button data-act="set_continuous" data-choice="${c}" aria-pressed="${v.continuous === c}" ${this.busy === "set_continuous" || (c === "always" && (v.guest || !v.vehicle_id)) ? "disabled" : ""}>${t(`cont_${c}`)}</button>`;
+    return `<div class="seg" role="group" aria-label="${t("mode")}">${button("off")}<div class="split ${v.mode === "smart" ? "on" : ""}">${button("smart")}<button class="caret" data-act="smart_menu" aria-expanded="${open}" aria-label="${t("continuous")}: ${t(`cont_${v.continuous}`)}" title="${t("continuous")}: ${t(`cont_${v.continuous}`)}">${v.continuous === "always" ? "∞" : v.continuous === "once" ? "1×" : open ? "▴" : "▾"}</button></div>${button("fast")}</div>
+      ${open ? `<div class="box"><p><b>${t("continuous")}</b><br><span class="muted">${t("cont_hint", { amps: `${this.n(v.settings.min_current_a)} A` })}</span></p><div class="seg" role="group" aria-label="${t("continuous")}">${["off", "once", "always"].map(choice).join("")}</div></div>` : ""}`;
+  }
+  // Balanced power split right now, above the bar where it comes from, below where it goes.
+  flowBox() {
+    const { view: v, t } = this, f = v.flow;
+    if (f.import_w == null) return `<p class="muted">${t("flow_missing")}</p>`;
+    const list = [["sun", "pv", f.pv_w, "p"], ["grid", "import_l", f.import_w, "g"], ["house", "house", f.house_w], ["car", "car", f.car_w], ["grid", "export_l", f.export_w]];
+    const legend = `<div class="legend num">${list.filter(([, key, w]) => w != null && (w >= 10 || !["import_l", "export_l"].includes(key))).map(([i, key, w]) => `<span>${icon(i)}${t(key)} <b>${this.watts(w)}</b></span>`).join("")}</div>`;
+    const total = (f.pv_w ?? 0) + f.import_w;
+    if (f.pv_w == null) return `${legend}<p class="muted">${t("flow_no_pv")}</p>`;
+    if (total < 10) return legend;
+    const part = (w) => `style="flex-grow:${Math.round(w)}"`, shown = (items) => items.filter(([, , w]) => w >= total * 0.005);
+    const bracket = (items) => shown(items).map(([i, , w]) => `<span class="br" ${part(w)}>${w > total * 0.09 ? icon(i) : ""}</span>`).join("");
+    return `<div class="grid" style="gap:8px;grid-template-columns:minmax(0,1fr)"><div class="flow num" aria-hidden="true"><div class="top">${bracket(list.slice(0, 2))}</div>
+      <div class="fb">${shown(list.slice(0, 2)).map(([, , w, c]) => `<span class="${c}" ${part(w)}>${w > total * 0.25 ? this.watts(w) : ""}</span>`).join("")}</div>
+      <div class="low">${bracket(list.slice(2))}</div></div>${legend}</div>`;
   }
   big(watts) {
     if (watts == null) return "–";
@@ -205,9 +240,12 @@ export class HascBase extends HTMLElement {
       body = `<div class="row wrap"><p class="grow num">${this.n(g.charged_kwh, 1)} kWh${goal ? ` / ${this.n(goal, 1)} kWh` : ""}</p><button data-act="end_guest">${t("end_guest")}</button></div>
         ${goal ? `<div class="bar ${live ? "live" : ""}" role="progressbar" aria-label="${t("target_kwh")}" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${g.charged_kwh}"><i style="width:${Math.min(100, (100 * g.charged_kwh) / goal)}%"></i></div>` : ""}`;
     } else if (v.soc != null) {
-      const shown = v.soc_estimate ?? v.soc, estimate = Math.abs(shown - v.soc) >= 1, range = this.reading("range_km"), goal = v.decision.plan?.target_soc;
-      body = `<div class="bar ${live ? "live" : ""}" role="progressbar" aria-label="${t("soc")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.soc)}"><i style="width:${shown}%"></i>${v.soc_limit < 100 ? `<s style="left:${v.soc_limit}%"></s>` : ""}${goal ? `<u style="left:calc(${Math.min(goal, 99)}% - 1px)" title="${t("target")} ${goal} %"></u>` : ""}</div>
-        <div class="row wrap num"><p class="grow"><b>${this.n(v.soc)} %</b>${estimate ? ` <span class="muted">≈ ${this.n(shown)} % ${t("soc_estimate")}</span>` : ""}</p>${range != null ? `<span class="muted">${t("range")} ${this.n(range)} km</span>` : ""}<span class="muted">${t("limit")} ${this.n(v.soc_limit)} %</span></div>`;
+      const shown = v.soc_estimate ?? v.soc, estimate = Math.abs(shown - v.soc) >= 1, range = this.reading("range_km"), plan = v.decision.plan, goal = plan?.target_soc;
+      const own = v.vehicles.find((x) => x.id === v.vehicle_id)?.limit_soc ?? 100, limit = this.ui.limit ?? own, low = v.vehicles.find((x) => x.id === v.vehicle_id)?.min_soc || 0;
+      body = `<div class="limit"><div class="bar ${live ? "live" : ""}" role="progressbar" aria-label="${t("soc")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.soc)}"><i style="width:${shown}%"></i>${v.soc_limit < 100 ? `<s style="left:${v.soc_limit}%"></s>` : ""}${goal ? `<u style="left:calc(${Math.min(goal, 99)}% - 1px)" title="${t("target")} ${goal} %"></u>` : ""}${low ? `<u class="min" style="left:${low}%" title="${t("min_soc")} ${this.n(low)} %"></u>` : ""}</div><input type="range" min="0" max="100" step="5" value="${own}" data-value="${own}" data-act="limit" aria-label="${t("limit_soc")}" aria-valuetext="${this.n(limit)} %"></div>
+        <div class="trio num"><div><span class="muted">${t("soc")}</span><b>${this.n(v.soc)} %</b>${estimate ? `<span class="muted">≈ ${this.n(shown)} % ${t("soc_estimate")}</span>` : ""}${range != null ? `<span class="muted">${this.n(range)} km</span>` : ""}${low ? `<span class="${v.below_min ? "low" : "muted"}">${t("min_short")} ${this.n(low)} %</span>` : ""}</div>
+          <button data-open="plan"><span class="muted">${t("plan_short")}</span><b>${plan ? this.time(plan.deadline) : t("cont_off")}</b>${goal ? `<span class="muted">${this.n(goal)} %</span>` : ""}</button>
+          <div><span class="muted">${t("limit_soc")}</span><b data-limit>${this.n(limit)} %</b>${v.car_limit != null && v.car_limit < own ? `<span class="muted">${t("car")}: ${this.n(v.car_limit)} %</span>` : ""}</div></div>`;
     } else if (v.vehicle_id) body = `<p class="muted">${t("soc_missing")}</p>`;
     else body = `<button data-open="vehicle">${t("new_vehicle")}</button>`;
     return `<div class="box"><select class="vehicle" data-act="vehicle" data-value="${esc(value)}" aria-label="${t("vehicle")}">${options.map(([id, name]) => `<option value="${esc(id)}" ${id === value ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>${body}</div>`;
@@ -219,6 +257,7 @@ export class HascBase extends HTMLElement {
   }
   planRow() {
     const { t } = this, p = this.view.decision.plan;
+    if (!p && this.view.soc != null && !this.view.guest) return ""; // shown below the bar
     if (!p) return `<div class="box"><p class="muted">${t("no_plan")}</p></div>`;
     const goal = p.target_soc != null ? `${this.n(p.target_soc)} %` : `${this.n(p.target_kwh, 1)} kWh`;
     const reach = p.achievable_soc != null ? `${this.n(p.achievable_soc)} % ${t("reachable")}` : p.achievable_kwh != null ? `+${this.n(p.achievable_kwh, 1)} kWh ${t("reachable")}` : "";
@@ -233,7 +272,7 @@ export class HascBase extends HTMLElement {
     const next = d.next_action;
     return `<div class="box"><div class="chips">
         ${chip("", `<b>${d.charge_phases}P</b>`)}${chip(t("target_current"), d.current_a == null ? t("paused") : `${this.n(d.current_a, d.current_a % 1 ? 1 : 0)} A`)}${chip(t("actual_current"), actual == null ? "–" : `${this.n(actual, 1)} A`)}
-        ${chip(t("pv_share"), `${this.n(d.pv_share_pct)} %${d.pv_share_source === "auto" ? ` ${t("auto")}` : ""}`)}${chip(t("grid"), grid == null ? "–" : `${this.watts(Math.abs(grid))} ${t(grid >= 0 ? "import" : "export")}`)}</div>
+        ${chip(t("pv_share"), `${this.n(d.pv_share_pct)} % ${t(d.pv_share_source === "auto" ? "auto" : "fixed")}`)}${chip(t("grid"), grid == null ? "–" : `${this.watts(Math.abs(grid))} ${t(grid >= 0 ? "import" : "export")}`)}</div>
       <p>${esc(this.reasonText(d))}</p>
       ${next.code !== "none" ? `<p class="muted">${t("next")}: ${t(`n_${next.code}`)}${next.at ? ` (${this.time(next.at)})` : ""}</p>` : ""}
       ${!v.release.control && d.enable !== null ? `<p class="muted">${this.error(v.release.control_reason)}</p>` : ""}
@@ -242,13 +281,13 @@ export class HascBase extends HTMLElement {
 
   // -- dialogs ----------------------------------------------------------------
   show(name, extra = {}) {
-    Object.assign(this.ui, { edit: null, planEdit: null }, extra);
+    Object.assign(this.ui, { edit: null, planSel: null, days: null, planDelete: null, planError: null }, extra);
     this.ui.seq++;
     this.message = null;
     this.open = name;
     this.dialog.firstElementChild.replaceChildren();
     this.render();
-    if (!this.dialog.open) this.dialog.showModal();
+    if (!this.dialog.open) { this.dialog.showModal(); this.render(); }
     this.dialog.scrollTop = 0;
   }
   dialogHtml() {
@@ -261,8 +300,8 @@ export class HascBase extends HTMLElement {
   input(name, type, value, attrs = "") {
     return `<input name="${name}" type="${type}" value="${esc(value ?? "")}" ${attrs}>`;
   }
-  numberField(name, label, value, unit, min, max, step, required = false) {
-    return this.field(name, label, this.input(name, "number", value, `min="${min}" max="${max}" step="${step}" ${required ? "required" : ""} inputmode="decimal"`), "", unit);
+  numberField(name, label, value, unit, min, max, step, required = false, help = "") {
+    return this.field(name, label, this.input(name, "number", value, `min="${min}" max="${max}" step="${step}" ${required ? "required" : ""} inputmode="decimal"`), help, unit);
   }
   check(name, label, checked, required = false) {
     return `<div><label class="check"><input type="checkbox" name="${name}" ${checked ? "checked" : ""} ${required ? "required" : ""}><span>${label}</span></label><span class="err" data-err="${name}"></span></div>`;
@@ -277,7 +316,7 @@ export class HascBase extends HTMLElement {
   }
   dlg_override() {
     const { t } = this;
-    return [t("continuous"), `<p>${t("continuous_hint")}</p>` + this.form("start_override", "o", `<div class="grid">${this.field("until", t("end"), this.input("until", "datetime-local", ""))}${this.numberField("limit_kwh", t("limit_kwh"), "", "kWh", 0.1, 200, 0.1)}</div>`, "start")];
+    return [t("fast_until"), `<p>${t("continuous_hint")}</p>` + this.form("start_override", "o", `<div class="grid">${this.field("until", t("end"), this.input("until", "datetime-local", ""))}${this.numberField("limit_kwh", t("limit_kwh"), "", "kWh", 0.1, 200, 0.1)}</div>`, "start")];
   }
   dlg_guest() {
     const { view: v, t } = this;
@@ -298,46 +337,151 @@ export class HascBase extends HTMLElement {
     const entity = (name) => this.field(name, t(name), this.input(name, "text", x[name], 'list="sensors" pattern="[a-z_]+\\.[a-z0-9_]+" autocomplete="off"'));
     return [x.id ? x.name : t("new_vehicle"), this.form("save_vehicle", x.id || "new", `${x.id ? `<input type="hidden" name="id" value="${esc(x.id)}">` : ""}<div class="grid">
       ${this.field("name", t("name"), this.input("name", "text", x.name, 'required minlength="2" maxlength="60"'))}${this.phaseField(x.phases || 3)}
-      ${VEHICLE_FIELDS.map(([k, , unit, min, max, step, std]) => this.numberField(k, t(k === "max_current_a" ? "v_max_current_a" : k), x[k] ?? std, unit, min, max, step, true)).join("")}
+      ${VEHICLE_FIELDS.map(([k, , unit, min, max, step, std]) => this.numberField(k, t(k === "max_current_a" ? "v_max_current_a" : k), x[k] ?? std, unit, min, max, step, true, k === "min_soc" ? t("min_soc_help") : "")).join("")}
+      ${this.check("continuous", t("cont_vehicle"), x.continuous)}
       ${v.kind === "product" ? entity("soc_entity") + entity("limit_entity") + entity("range_entity") : ""}</div>
       <datalist id="sensors">${v.kind === "product" ? sensors.map((s) => `<option value="${esc(s)}">`).join("") : ""}</datalist>`)];
   }
 
   dlg_plan() {
     const { view: v, t } = this;
-    if (v.guest) return [t("plan"), this.planSummary() + `<p>${t("guest_need_both")}</p><button data-open="guest">${t("guest_charge")}</button>`];
+    if (v.guest) return [t("plan"), this.planSummary() + (v.decision.plan ? `<div class="box">${this.chart()}</div>` : "") + `<p>${t("guest_need_both")}</p><button data-open="guest">${t("guest_charge")}</button>`];
     const car = v.vehicles.find((x) => x.id === v.vehicle_id);
     if (!car) return [t("plan"), `<p>${t("plan_needs_vehicle")}</p><button data-open="vehicle">${t("new_vehicle")}</button>`];
-    const days = t("days"), plans = v.plans.filter((p) => p.vehicle_id === car.id);
-    const describe = (p) => (p.weekdays.length ? (p.weekdays.length === 7 ? `${days[0]}–${days[6]}` : [...p.weekdays].sort().map((d) => days[d]).join(", ")) : new Date(`${p.date}T12:00`).toLocaleDateString(this.lang, { day: "numeric", month: "short", year: "numeric" }));
-    const edit = plans.find((p) => p.id === this.ui.planEdit) || {};
-    const repeat = edit.id ? edit.weekdays.length > 0 : true;
-    return [`${t("plans_for")} ${car.name}`, `${this.planSummary()}
-      <div class="box">${plans.length ? plans.map((p) => `<div class="item"><label class="check grow"><input type="checkbox" data-act="toggle_plan" data-id="${esc(p.id)}" data-value="${p.enabled}" ${p.enabled ? "checked" : ""} aria-label="${t("active")}"><span class="num"><b>${this.n(p.target_soc)} %</b> ${t("until")} <b>${esc(p.time)}</b><br><span class="muted">${describe(p)}</span></span></label><button data-act="edit_plan" data-id="${esc(p.id)}">${t("edit")}</button><button class="danger" data-act="delete_plan" data-id="${esc(p.id)}">${t("del")}</button></div>`).join("") : `<p class="muted">${t("no_plans")}</p>`}</div>
-      <h3>${t(edit.id ? "edit_plan" : "new_plan")}</h3>` + this.form("save_plan", edit.id || "new", `${edit.id ? `<input type="hidden" name="id" value="${esc(edit.id)}">` : ""}<input type="hidden" name="vehicle_id" value="${esc(car.id)}">
-      <div class="grid">${this.numberField("target_soc", `${t("target")} ${t("soc")}`, edit.target_soc ?? car.default_target_soc, "%", 1, 100, 1, true)}${this.field("time", t("departure"), this.input("time", "time", edit.time || "07:00", "required"))}</div>
-      ${this.check("repeat", t("recurring"), repeat)}
-      <div class="field" data-if="repeat" ${repeat ? "" : "hidden"}><div class="days" role="group" aria-label="${t("recurring")}">${days.map((name, i) => `<label><input type="checkbox" name="weekdays" value="${i}" ${(edit.id ? edit.weekdays.includes(i) : i < 5) ? "checked" : ""}>${name}</label>`).join("")}</div><span class="err" data-err="weekdays"></span></div>
-      <div data-if="!repeat" ${repeat ? "hidden" : ""}>${this.field("date", t("date"), this.input("date", "date", edit.date || this.localDate(1), `min="${this.localDate()}"`))}</div>
-      ${this.check("enabled", t("active"), edit.enabled ?? true)}`)];
+    const { once, repeat } = this.planList(car), all = [...once, ...repeat];
+    const active = v.decision.plan?.plan_id;
+    const shown = all.find((p) => p.id === this.ui.planSel) || all.find((p) => p.id === active) || all[0];
+    const rule = (text) => `<div class="rule"><h3>${text}</h3></div>`;
+    const row = (p, i, first) => this.planLine(car, p, all.indexOf(p) + 1, first, p === shown, once.length > 1 || p.weekdays.length > 0);
+    return [`${t("plan_title")}: ${car.name}`, `<div class="plans">${once.map((p, i) => row(p, i, !i)).join("")}</div>
+      ${rule(t("repeating"))}<div class="plans">${repeat.map((p, i) => row(p, i, !i)).join("")}<button class="plain add" data-act="add_plan">＋ ${t("add_repeating")}</button></div>
+      <p class="muted">${t("autosave")}</p>
+      ${rule(`${t("preview")}: #${all.indexOf(shown) + 1}`)}${this.planPreview(shown)}`];
+  }
+  // Stored plans with edits that are still being saved. There is always one single plan.
+  planList(car) {
+    const drafts = this.drafts, today = this.localDate(), clock = new Date(this.view.now).toLocaleTimeString("en-GB", { timeZone: this.view.timezone, hour: "2-digit", minute: "2-digit" });
+    const plans = this.view.plans.map((p) => {
+      if (drafts[p.id]) return drafts[p.id];
+      const over = !p.weekdays.length && (p.date < today || (p.enabled && p.date === today && p.time <= clock));
+      return over ? { ...p, date: this.localDate(1), enabled: false } : p;
+    });
+    for (const p of Object.values(drafts)) if (!plans.some((x) => x.id === p.id)) plans.push(p);
+    const mine = plans.filter((p) => p.vehicle_id === car.id);
+    const once = mine.filter((p) => !p.weekdays.length).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+    if (!once.length) once.push(this.newPlan(car, `once-${car.id}`, { date: this.localDate(1) }));
+    return { once, repeat: mine.filter((p) => p.weekdays.length) };
+  }
+  newPlan(car, id, extra) { return { id, vehicle_id: car.id, time: "07:00", target_soc: car.default_target_soc, weekdays: [], date: null, enabled: false, ...extra }; }
+  daysText(weekdays) {
+    const names = this.t("days"), sorted = [...weekdays].sort(), parts = [];
+    if (sorted.length === 7) return this.t("daily");
+    for (let i = 0; i < sorted.length; i++) {
+      let end = i;
+      while (sorted[end + 1] === sorted[end] + 1) end++;
+      if (end - i > 1) { parts.push(`${names[sorted[i]]}–${names[sorted[end]]}`); i = end; } else parts.push(names[sorted[i]]);
+    }
+    return parts.join(", ");
+  }
+  planLine(car, p, number, first, shown, removable) {
+    const { t } = this, id = `data-id="${esc(p.id)}"`, today = this.localDate();
+    const label = (key) => `<span class="lab${first ? "" : " sr"}">${t(key)}</span>`;
+    const dates = Array.from({ length: 8 }, (_, i) => this.localDate(i));
+    if (p.date && !dates.includes(p.date)) dates.push(p.date);
+    const day = (d) => { const text = new Date(`${d}T12:00`).toLocaleDateString(this.lang, { day: "numeric", month: "short", ...(d === today || d === dates[1] ? {} : { weekday: "short" }) }); return d === today ? `${t("today")}, ${text}` : d === dates[1] ? `${t("tomorrow")}, ${text}` : text; };
+    const range = this.reading("range_km"), soc = this.view.soc, km = range > 0 && soc >= 5 ? range / soc : 0;
+    const goals = [...new Set([...Array.from({ length: 17 }, (_, i) => 20 + 5 * i), p.target_soc])].sort((a, b) => a - b);
+    const open = this.ui.days === p.id, error = this.ui.planError?.id === p.id ? this.ui.planError.text : "";
+    const when = p.weekdays.length
+      ? `<div class="pl-day">${label("days_label")}<button class="pick" data-act="plan_days" ${id} aria-expanded="${open}" aria-label="${t("days_label")}: ${this.daysText(p.weekdays)}"><span>${this.daysText(p.weekdays)}</span><span aria-hidden="true">${open ? "▴" : "▾"}</span></button></div>`
+      : `<label class="pl-day">${label("day_label")}<select data-act="plan_date" ${id} data-value="${p.date}">${dates.map((d) => `<option value="${d}" ${d === p.date ? "selected" : ""}>${day(d)}</option>`).join("")}</select></label>`;
+    return `<div class="pl ${shown ? "on" : ""}" data-plan="${esc(p.id)}" role="group" aria-label="${t("plan")} ${number}">
+      <button class="plain pl-no" data-act="plan_show" ${id} aria-pressed="${shown}" aria-label="${t("preview")} #${number}">#${number}</button>${when}
+      <label class="pl-time">${label("time")}<input type="time" required data-act="plan_time" ${id} value="${esc(p.time)}" data-value="${esc(p.time)}"></label>
+      <label class="pl-goal">${label("goal_label")}<select data-act="plan_goal" ${id} data-value="${p.target_soc}">${goals.map((g) => `<option value="${g}" ${g === p.target_soc ? "selected" : ""}>${this.n(g)} %${km ? ` (${this.n(g * km)} km)` : ""}</option>`).join("")}</select></label>
+      <label class="pl-on">${label("active")}<input type="checkbox" class="sw" role="switch" data-act="plan_on" ${id} ${p.enabled ? "checked" : ""} data-value="${p.enabled}"></label>
+      <span class="pl-del">${removable ? `<button class="icon plain" data-act="plan_delete" ${id} aria-label="${t("del")}: #${number}">${icon("trash")}</button>` : ""}</span>
+      ${open && p.weekdays.length ? `<div class="pl-more row wrap"><div class="days" role="group" aria-label="${t("days_label")}">${t("days").map((name, i) => `<label><input type="checkbox" data-act="plan_weekday" ${id} data-day="${i}" ${p.weekdays.includes(i) ? "checked" : ""} data-value="${p.weekdays.includes(i)}">${name}</label>`).join("")}</div></div>` : ""}
+      ${this.ui.planDelete === p.id ? `<div class="pl-more row wrap"><span class="grow">${t("delete_question")}</span><button class="danger" data-act="plan_delete_yes" ${id}>${t("del")}</button><button data-act="plan_delete_no" ${id}>${t("cancel")}</button></div>` : ""}
+      ${error ? `<p class="err pl-more" role="alert">${esc(error)}</p>` : ""}</div>`;
+  }
+  planPreview(plan) {
+    const { t, view: v } = this;
+    this.loadPreview(plan);
+    const got = this.preview?.id === plan.id ? this.preview : null, p = got?.result;
+    if (!got) return `<div class="box"><p class="muted">${t("calculating")}</p></div>`;
+    if (!p) return `<div class="box"><p class="note">${esc(got.error)}</p></div>`;
+    if (["no_soc", "no_energy_meter"].includes(p.status)) return `<p class="note">${t(p.status)}</p>`;
+    const off = plan.enabled ? "" : `<span class="badge">${t("inactive")}</span>`, done = p.status === "reached";
+    const stat = (label, value, more = "") => `<div class="stat"><span class="muted">${label}</span><b class="num">${value}</b>${more ? `<span class="muted num">${more}</span>` : ""}</div>`;
+    return `<div class="box" id="plan-preview"><div class="row wrap"><h3 class="grow">${this.n(p.target_soc)} % ${t("until")} ${this.time(p.deadline)}</h3>${off}${plan.enabled || !["on_track"].includes(p.status) ? this.planBadge(p.status) : ""}</div>
+      ${done ? "" : `<div class="stats">${stat(t("plan_energy"), `${this.n(p.need_kwh, 1)} <small>kWh</small>`, `${this.n(p.pv_kwh, 1)} ${t("pv")} · ${this.n(p.grid_kwh, 1)} ${t("grid")}`)}${stat(t("grid_start"), p.grid_start ? this.time(p.grid_start) : t("not_needed"))}${stat(t("predicted"), this.time(p.finish))}</div>`}
+      ${p.boost_end ? `<p class="num" id="boost">${t("boost_text", { kwh: this.n(p.boost_kwh, 1), end: this.time(p.boost_end) })}</p>` : ""}
+      ${p.achievable_soc != null ? `<p class="note">${t("reachable_until", { soc: this.n(p.achievable_soc) })}</p>` : ""}
+      <div class="row wrap"><p class="grow num">${t("pv_share")}: <b>${this.n(p.pv_share_pct)} %</b> <span class="muted">${t(v.settings.auto_pv_share ? "share_is_auto" : "share_is_fixed")}</span></p>${v.admin ? `<label class="check"><span>${t("automatic")}</span><input type="checkbox" class="sw" role="switch" data-act="auto_share" ${v.settings.auto_pv_share ? "checked" : ""} data-value="${v.settings.auto_pv_share}"></label>` : ""}</div>
+      ${this.chart(p)}<details><summary>${t("details")}</summary>${this.planTable(p)}</details></div>`;
+  }
+  loadPreview(plan) {
+    const key = JSON.stringify([plan, this.view.now]);
+    if (this.previewKey === key) return;
+    this.previewKey = key;
+    const seq = (this.previewSeq = (this.previewSeq || 0) + 1);
+    const done = (value) => { if (seq < (this.preview?.seq || 0)) return; this.preview = { id: plan.id, seq, ...value }; if (this.open === "plan") this.render(); };
+    this.send("preview_plan", plan).then((result) => done({ result }), (error) => done({ error: this.errorText(error) }));
+  }
+  errorText(error) { return has(`e_${error.code}`) ? this.t(`e_${error.code}`) : String(error.message || error.code || error); }
+  // Every change is saved at once; time waits until typing is finished.
+  editPlan(id, change, wait = 0) {
+    const car = this.view.vehicles.find((x) => x.id === this.view.vehicle_id), { once, repeat } = this.planList(car);
+    const plan = [...once, ...repeat].find((p) => p.id === id);
+    if (!plan) return;
+    this.drafts[id] = { ...plan, ...change };
+    this.ui.planSel = id;
+    this.ui.planError = null;
+    clearTimeout(this.saving[id]);
+    this.saving[id] = setTimeout(() => this.savePlan(id), wait);
+    this.render();
+  }
+  async savePlan(id) {
+    clearTimeout(this.saving[id]);
+    const draft = this.drafts[id];
+    if (!draft) return;
+    try {
+      await this.send("save_plan", draft);
+    } catch (error) {
+      if (this.drafts[id] !== draft) return;
+      let text = this.errorText(error);
+      if (error.code === "deadline_in_past") {
+        // keep what was entered, but never leave the old plan running unnoticed
+        text += ` ${this.t("plan_off")}`;
+        await this.send("save_plan", { ...draft, enabled: false }).catch(() => {});
+      }
+      if (this.drafts[id] === draft) this.ui.planError = { id, text };
+    }
+    if (this.drafts[id] === draft) delete this.drafts[id];
+    this.render();
   }
   planSummary() {
     const { t } = this, p = this.view.decision.plan;
     if (!p) return "";
     if (["no_soc", "no_energy_meter"].includes(p.status)) return `<p class="note">${t(p.status)}</p>`;
-    const row = (label, value) => `<tr><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
-    return `<div class="box"><div class="row"><h3 class="grow">${t("until")} ${this.time(p.deadline)}</h3>${this.planBadge(p.status)}</div><table>
+    return `<div class="box"><div class="row"><h3 class="grow">${t("until")} ${this.time(p.deadline)}</h3>${this.planBadge(p.status)}</div>${this.planTable(p)}</div>`;
+  }
+  planTable(p) {
+    const { t } = this, row = (label, value) => `<tr><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
+    return `<table>
       ${row(t("remaining"), `${this.n(p.need_kwh, 1)} kWh`)}${row(t("pv_energy"), `${this.n(p.pv_kwh, 1)} kWh`)}${row(t("grid_energy"), `${this.n(p.grid_kwh, 1)} kWh`)}
-      ${row(t("grid_start"), p.grid_start ? this.time(p.grid_start) : "–")}${row(t("soft_end"), this.time(p.soft_end))}${row(t("predicted"), this.time(p.finish))}
+      ${p.boost_end ? row(t("min_soc"), `${this.n(p.boost_kwh, 1)} kWh, ${t("until")} ${this.time(p.boost_end)}`) : ""}${row(t("grid_start"), p.grid_start ? this.time(p.grid_start) : "–")}${row(t("soft_end"), this.time(p.soft_end))}${row(t("predicted"), this.time(p.finish))}
       ${row(t("reserve"), `${this.n(p.plan_current_a)} A ${t("of_max")} ${this.n(p.max_current_a)} A, ${p.phases}P`)}${row(t("uncertainty"), p.forecast_used ? `${this.n(p.uncertainty_pct)} %` : t("w_forecast_missing"))}
-      ${p.achievable_soc != null ? row(t("reachable"), `${this.n(p.achievable_soc)} %`) : ""}</table><p class="muted">${t("no_guarantee")}</p></div>`;
+      ${p.achievable_soc != null ? row(t("reachable"), `${this.n(p.achievable_soc)} %`) : ""}</table><p class="muted">${t("no_guarantee")}</p>`;
   }
 
   dlg_why() {
     const { view: v, t } = this, d = v.decision, e = d.endtime;
     const m = (label, name, unit) => { const r = v.measured[name]; return r.error === "not_configured" ? "" : `<tr><th scope="row">${label}</th><td class="num">${r.error ? esc(r.error) : unit === "W" ? this.watts(r.value) : `${this.n(r.value, 1)} ${unit}`}</td></tr>`; };
-    return [t("why_title"), `<div class="box"><h3>${t("now")}: ${v.override ? t("continuous") : t(v.mode)}</h3><p>${esc(this.reasonText(d))}</p><p class="muted">${t("limited_by")}: ${t(`l_${d.limit}`)}</p>${d.warnings.map((w) => `<p class="note">${t(`w_${w}`)}</p>`).join("")}</div>
-      <div class="box"><h3>${t("next")}</h3><p>${t(`n_${d.next_action.code}`)}${d.next_action.at ? ` (${this.time(d.next_action.at)})` : ""}</p>${d.params.phase_change_at ? `<p>${t("k_phase_request")}: ${d.params.phase_change_to}P (${this.time(d.params.phase_change_at)})</p>` : ""}</div>
+    return [t("why_title"), `<div class="box"><h3>${t("now")}: ${v.override ? t("fast_until") : t(v.mode)}</h3><p>${esc(this.reasonText(d))}</p><p class="muted">${t("limited_by")}: ${t(`l_${d.limit}`)}</p>${d.warnings.map((w) => `<p class="note">${t(`w_${w}`)}</p>`).join("")}</div>
+      <div class="box"><h3>${t("next")}</h3><p>${t(`n_${d.next_action.code}`)}${d.next_action.at ? ` (${this.time(d.next_action.at)})` : ""}</p>${d.params.phase_change_at ? `<p>${t("k_phase_request")}: ${d.params.phase_change_to}P (${this.time(d.params.phase_change_at)})</p>` : ""}${this.phaseCompare(d)}</div>
+      ${this.shareReason(d)}
       <div class="box"><h3>${t("measured")}</h3><table>${m(t("grid"), "grid_w", "W")}${m(t("pv"), "pv_w", "W")}${m(t("house"), "house_w", "W")}${m(t("power"), "power_w", "W")}<tr><th scope="row">${t("surplus")}</th><td class="num">${this.watts(d.surplus_w)}</td></tr></table></div>
       ${this.planSummary()}
       ${e ? `<div class="box"><h3>${t("regulator")}</h3><p class="num">${this.n(e.low_a)} / ${this.n(e.high_a)} A, ${t("now")} ${this.n(e.level === "high" ? e.high_a : e.low_a)} A. ${t("predicted")} ${this.time(e.predicted_end)}, ${t("soft_end")} ${this.time(e.soft_end)}, ${t("band")} ±${e.band_min} min</p></div>` : ""}
@@ -345,45 +489,50 @@ export class HascBase extends HTMLElement {
   }
 
   // -- forecast chart ------------------------------------------------------
-  chartData() {
-    const plan = new Map((this.view.decision.plan?.slots || []).map((s) => [s.start, s]));
-    return this.view.forecast.slots.map((s) => ({ ...s, planned_w: plan.get(s.start)?.planned_w ?? null, kind: plan.get(s.start)?.kind }));
+  chartData(plan) {
+    const { slots, past = [] } = this.view.forecast, planned = plan?.slots || [], end = planned.at(-1)?.start;
+    return [...past, ...planned, ...(end ? slots.filter((s) => s.start > end) : slots)];
   }
-  chart() {
-    const { t } = this, data = this.chartData();
-    if (this.view.forecast.pv_problem || data.length < 2) return `<p class="note">${t("no_chart")}</p>`;
-    const W = 640, H = 230, L = 34, R = 8, TOP = 24, B = 24;
-    const start = +new Date(data[0].start), stop = +new Date(data.at(-1).start) + 9e5;
+  chart(plan = this.view.decision.plan) {
+    const { t } = this, data = this.chartData(plan), blind = Boolean(this.view.forecast.pv_problem);
+    if ((blind && !plan?.slots?.length) || data.length < 2) return `<p class="note">${t("no_chart")}</p>`;
+    // drawn in real pixels, so that labels stay readable on a phone
+    const W = Math.max(260, Math.min(900, this.chartWidth || 640)), H = 250, L = 34, R = 8, TOP = 42, B = 24;
+    const now = +new Date(this.view.now), goal = plan?.deadline ? +new Date(plan.deadline) : null;
+    const start = +new Date(data[0].start), stop = Math.max(+new Date(data.at(-1).start) + 9e5, (goal || 0) + 18e5);
     const planned = data.some((s) => s.planned_w > 0);
     const top = Math.max(1000, ...data.flatMap((s) => [s.pv_w || 0, s.load_w, s.planned_w || 0])) / 1000;
     const unit = [0.5, 1, 2, 3, 5, 10, 20].find((u) => top / u <= 4.5) || 50, max = Math.ceil(top / unit) * unit;
     const x = (time) => L + ((+new Date(time) - start) / (stop - start)) * (W - L - R), y = (w) => TOP + (1 - w / 1000 / max) * (H - TOP - B);
     const line = (key) => { let pen = false; return data.map((s) => { if (s[key] == null) { pen = false; return ""; } const c = `${pen ? "L" : "M"}${x(s.start).toFixed(1)} ${y(s[key]).toFixed(1)}`; pen = true; return c; }).join(""); };
-    const steps = (key) => data.map((s, i) => { const x0 = x(s.start), x1 = i + 1 < data.length ? x(data[i + 1].start) : W - R; return s[key] > 0 ? `M${x0.toFixed(1)} ${y(0)}V${y(s[key]).toFixed(1)}H${x1.toFixed(1)}V${y(0)}Z` : ""; }).join("");
+    const steps = (key, boost) => data.map((s, i) => { if ((s.kind === "boost") !== boost) return ""; const x0 = x(s.start), x1 = i + 1 < data.length ? x(data[i + 1].start) : x(+new Date(s.start) + 9e5); return s[key] > 0 ? `M${x0.toFixed(1)} ${y(0)}V${y(s[key]).toFixed(1)}H${x1.toFixed(1)}V${y(0)}Z` : ""; }).join("");
     const area = `M${x(data[0].start)} ${y(0)}` + data.map((s) => `L${x(s.start).toFixed(1)} ${y(s.surplus_w).toFixed(1)}`).join("") + `V${y(0)}Z`;
     const grid = data.map((s, i) => [s, i]).filter(([s]) => s.kind === "grid");
     const window_ = grid.length ? [x(grid[0][0].start), grid.at(-1)[1] + 1 < data.length ? x(data[grid.at(-1)[1] + 1].start) : W - R] : null;
-    const hour = (s) => +new Date(s.start).toLocaleTimeString("en-GB", { timeZone: this.view.timezone, hour: "2-digit" }), full = data.filter((s) => +new Date(s.start) % 36e5 === 0 && hour(s) % 6 === 0);
+    const hour = (s) => +new Date(s.start).toLocaleTimeString("en-GB", { timeZone: this.view.timezone, hour: "2-digit" }), step = (stop - start) / 36e5 > 60 ? 24 : W < 420 && (stop - start) / 36e5 > 30 ? 12 : 6, full = data.filter((s) => +new Date(s.start) % 36e5 === 0 && hour(s) % step === 0 && x(s.start) < W - 16);
+    const mark = (time, text, y1, style) => { const at = x(time), left = at > W / 2; return `<path d="M${at.toFixed(1)} ${y1 + 4}V${H - B}" style="stroke:var(--text);stroke-width:2;${style}"/><text class="mark" x="${(at + (left ? 4 : -4)).toFixed(1)}" y="${y1}" text-anchor="${left ? "end" : "start"}">${text}</text>`; };
     const at = this.ui.hover != null ? data[Math.min(this.ui.hover, data.length - 1)] : null;
-    const rows = [["pv", "c_pv", "pv_w"], ["load", "c_load", "load_w"], ["pv", "c_surplus", "surplus_w", 1], ...(planned ? [["plan", "c_plan", "planned_w", 1]] : [])];
-    return `<div class="chart" data-n="${data.length}" data-left="${L / W}" data-right="${R / W}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("forecast")}">
-      ${window_ ? `<rect x="${window_[0]}" y="${TOP}" width="${window_[1] - window_[0]}" height="${H - TOP - B}" style="fill:var(--card2)"/><text x="${Math.min(window_[0] + 4, W - 110)}" y="${TOP + 11}">${t("c_grid")}</text>` : ""}
+    const rows = [...(blind ? [] : [["pv", "c_pv", "pv_w"]]), ["load", "c_load", "load_w"], ...(blind ? [] : [["pv", "c_surplus", "surplus_w", 1]]), ...(planned ? [["plan", "c_plan", "planned_w", 1]] : [])];
+    return `<div class="chart" data-times="${data.map((s) => +new Date(s.start) / 1000).join()}" data-start="${start}" data-stop="${stop}" data-left="${L / W}" data-right="${R / W}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("forecast")}">
+      ${window_ ? `<rect x="${window_[0]}" y="${TOP}" width="${window_[1] - window_[0]}" height="${H - TOP - B}" style="fill:var(--card2)"/><text x="${window_[0] > L + 100 ? window_[0] - 5 : Math.max(window_[1], goal ? x(goal) : 0) + 6}" y="${TOP + 11}" text-anchor="${window_[0] > L + 100 ? "end" : "start"}">${t("c_grid")}</text>` : ""}
       ${Array.from({ length: Math.round(max / unit) + 1 }, (_, i) => i * unit).map((k) => `<path d="M${L} ${y(k * 1000)}H${W - R}" style="stroke:var(--line)"/><text x="${L - 6}" y="${y(k * 1000) + 4}" text-anchor="end">${this.n(k, unit < 1 ? 1 : 0)}</text>`).join("")}
-      <text x="${L - 6}" y="10" text-anchor="end">kW</text>
-      ${full.map((s) => `<text x="${x(s.start)}" y="${H - 7}" text-anchor="middle">${this.time(s.start, false)}</text>`).join("")}
-      <path d="${area}" style="fill:var(--pv);opacity:.22"/><path d="${steps("planned_w")}" style="fill:var(--plan);opacity:.75"/>
-      <path d="${line("load_w")}" style="fill:none;stroke:var(--load);stroke-width:2"/><path d="${line("pv_w")}" style="fill:none;stroke:var(--pv);stroke-width:2"/>
+      <text x="${L - 6}" y="${TOP - 12}" text-anchor="end">kW</text>
+      ${full.map((s) => `<text x="${x(s.start)}" y="${H - 7}" text-anchor="middle">${hour(s) ? this.time(s.start, false) : new Date(s.start).toLocaleDateString(this.lang, { timeZone: this.view.timezone, weekday: "short" })}</text>`).join("")}
+      ${blind ? "" : `<path d="${area}" style="fill:var(--pv);opacity:.22"/>`}<path d="${steps("planned_w", false)}" style="fill:var(--plan);opacity:.75"/><path class="boost" d="${steps("planned_w", true)}" style="fill:var(--boost);opacity:.85"/>
+      <path d="${line("load_w")}" style="fill:none;stroke:var(--load);stroke-width:2"/>${blind ? "" : `<path d="${line("pv_w")}" style="fill:none;stroke:var(--pv);stroke-width:2"/>`}
+      ${mark(now, `${t("now")} ${this.time(this.view.now, false)}`, 12, "")}${goal ? mark(goal, `${t(this.view.guest ? "end" : "departure")} ${this.time(plan.deadline)}`, 28, "stroke-dasharray:5 3") : ""}
       ${at ? `<path d="M${x(at.start)} ${TOP}V${H - B}" style="stroke:var(--text)"/>` : ""}</svg>
       ${at ? `<div class="tip num" style="${x(at.start) > W / 2 ? "left:42px" : "right:8px"}"><b>${this.time(at.start)}</b>${rows.map(([, label, key]) => `<br>${t(label)}: ${this.watts(at[key])}`).join("")}</div>` : ""}</div>
-      <div class="legend">${rows.map(([color, label, , fill]) => `<span><i class="${fill ? "fill" : ""}" style="background:var(--${color});${label === "c_surplus" ? "opacity:.4" : ""}"></i>${t(label)}</span>`).join("")}</div>
-      <details><summary>${t("as_table")}</summary><div class="scroll"><table><thead><tr><th>${t("time")}</th>${rows.map(([, l]) => `<th>${t(l)}</th>`).join("")}</tr></thead><tbody>${data.filter((_, i) => i % 4 === 0).map((s) => `<tr class="num"><td>${this.time(s.start)}</td>${rows.map(([, , k]) => `<td>${this.watts(s[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+      ${blind ? `<p class="muted">${t("w_forecast_missing")}</p>` : ""}<div class="legend">${data.some((s) => s.kind === "boost") ? `<span><i class="fill" style="background:var(--boost)"></i>${t("min_soc")}</span>` : ""}${rows.map(([color, label, , fill]) => `<span><i class="${fill ? "fill" : ""}" style="background:var(--${color});${label === "c_surplus" ? "opacity:.4" : ""}"></i>${t(label)}</span>`).join("")}</div>
+      <details><summary>${t("as_table")}</summary><div class="scroll"><table><thead><tr><th>${t("time")}</th>${rows.map(([, l]) => `<th>${t(l)}</th>`).join("")}</tr></thead><tbody>${data.filter((s) => +new Date(s.start) % 36e5 === 0).map((s) => `<tr class="num"><td>${this.time(s.start)}</td>${rows.map(([, , k]) => `<td>${this.watts(s[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
   }
   hover(event) {
     const chart = event?.target.closest?.(".chart");
     if (!chart) { if (this.ui.hover != null) { this.ui.hover = null; this.render(); } return; }
     const box = chart.getBoundingClientRect(), left = +chart.dataset.left, right = +chart.dataset.right;
     const part = ((event.clientX - box.left) / box.width - left) / (1 - left - right);
-    const index = Math.max(0, Math.min(chart.dataset.n - 1, Math.floor(part * chart.dataset.n)));
+    const at = (+chart.dataset.start + part * (chart.dataset.stop - chart.dataset.start)) / 1000;
+    const index = Math.max(0, chart.dataset.times.split(",").findLastIndex((x) => +x <= at));
     if (index !== this.ui.hover) { this.ui.hover = index; this.render(); }
   }
 
@@ -427,7 +576,7 @@ export class HascBase extends HTMLElement {
     const fields = list.map((key) => {
       const s = specs[key], value = v.settings[key];
       if (key === "pv_share_pct") return this.field(key, t(key), `<input name="${key}" type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${value}"><output class="num" style="min-width:3.5em">${value} %</output>`, t("pv_share_help"));
-      if (typeof s.default === "boolean") return this.check(key, t(key), value);
+      if (typeof s.default === "boolean") return this.check(key, t(key), value) + (has(`${key}_help`) ? `<p class="muted">${t(`${key}_help`)}</p>` : "");
       if (s.choices) return this.field(key, t(key), `<select name="${key}">${s.choices.map((c) => `<option value="${c}" ${c === value ? "selected" : ""}>${t(`c_${c}`)}</option>`).join("")}</select>`);
       return this.numberField(key, t(key), value, s.unit || "", s.min, s.max, s.step, true);
     });
@@ -465,6 +614,19 @@ export class HascBase extends HTMLElement {
     return `<div class="box">${v.vehicles.map((x) => `<div class="item"><span class="grow"><b>${esc(x.name)}</b><br><span class="muted num">${this.n(x.capacity_kwh)} kWh, ${x.phases}P, ${this.n(x.max_current_a)} A${x.soc_entity ? `, ${esc(x.soc_entity)}` : ""}</span></span><button data-act="edit_vehicle" data-id="${esc(x.id)}">${t("edit")}</button><button class="danger" data-act="delete_vehicle" data-id="${esc(x.id)}">${t("del")}</button></div>`).join("") || `<p class="muted">${t("no_vehicle_saved")}</p>`}</div>
       <div class="row wrap"><button class="primary" data-open="vehicle">${t("new_vehicle")}</button><button data-open="guest">${t("guest_charge")}</button></div>`;
   }
+  shareReason(d) {
+    const { t } = this, a = d.params.auto_share;
+    if (!a) return "";
+    const vars = { need: this.n(a.need_kwh, 1), sun: this.n(a.full_pv_kwh, 1), pv: this.n(a.pv_kwh, 1), when: a.plan ? `${t("until")} ${this.time(a.deadline)}` : t("next_day") };
+    const text = a.enough ? "share_enough" : a.plan ? (a.window ? "share_zero" : "share_lower") : d.pv_share_pct < 100 ? "share_day" : "share_no_gain";
+    vars.share = this.n(d.pv_share_pct);
+    return `<div class="box" id="auto-share"><h3>${t("pv_share")} ${t("auto")}: ${this.n(d.pv_share_pct)} %</h3><p>${t(text, vars)}</p>${a.assumed ? `<p class="muted">${t("share_assumed")}</p>` : ""}</div>`;
+  }
+  phaseCompare(d) {
+    const { t } = this, c = d.params.phase_compare;
+    const line = (p) => `${p}P: ${this.n(c[`pv${p}_kwh`], 1)} kWh ${t("pv")}, ${this.n(c[`grid${p}_kwh`], 1)} kWh ${t("grid")}`;
+    return c ? `<p class="muted num">${t("phase_compare")}<br>${line(1)}<br>${line(3)}</p>` : "";
+  }
   tab_forecast() {
     const { view: v, t } = this, f = v.forecast;
     const quality = (label, source, issued, problem, fallback) => `<tr><th scope="row">${label}</th><td>${esc(source || t("none"))}<br><span class="muted">${problem ? (fallback ? t("not_used") : t(`w_${problem}`)) : `${t("usable")}, ${t("issued")} ${this.time(issued)}`}</span></td></tr>`;
@@ -494,23 +656,19 @@ export class HascBase extends HTMLElement {
   async submit(form) {
     const action = form.dataset.form, data = this.collect(form);
     if (action === "update_settings") { if (await this.run(action, { settings: data }, form)) this.toast(this.t("saved")); return; }
-    if (action === "save_plan") { if (data.repeat) data.date = null; else data.weekdays = []; delete data.repeat; }
     if (action === "save_vehicle" && this.view.kind === "product") for (const key of ["soc_entity", "limit_entity", "range_entity"]) data[key] ??= null;
     if (!(await this.run(action, data, form))) return;
-    if (action === "save_plan") { this.show("plan"); this.toast(this.t("saved")); }
-    else if (action.startsWith("confirm_")) this.toast(this.t("saved"));
+    if (action.startsWith("confirm_")) this.toast(this.t("saved"));
     else this.dialog.close();
   }
   handle(type, event) {
     if (type === "submit") { event.preventDefault(); return this.submit(event.target); }
+    if (type === "input" && event.target.dataset.act === "limit") {
+      this.ui.limit = Math.max(10, +event.target.value);
+      return this.render();
+    }
     if (type === "input") {
       if (event.target.type === "range") { const out = event.target.parentElement.querySelector("output"); if (out) out.textContent = `${event.target.value} %`; }
-      return;
-    }
-    if (type === "change" && event.target.name === "repeat") {
-      const form = event.target.closest("form");
-      form.querySelector('[data-if="repeat"]').hidden = !event.target.checked;
-      form.querySelector('[data-if="!repeat"]').hidden = event.target.checked;
       return;
     }
     const target = event.target.closest?.("[data-act],[data-open]");
@@ -527,6 +685,17 @@ export class HascBase extends HTMLElement {
       case "tab": this.ui.tab = el.dataset.tab; this.ui.seq++; return this.render();
       case "filter": this.ui[el.dataset.key] = el.value; return this.render();
       case "set_mode": return this.run("set_mode", { mode });
+      case "smart_menu": this.ui.smartMenu = el.getAttribute("aria-expanded") !== "true"; return this.render();
+      case "set_continuous":
+        if (await this.run(name, { value: el.dataset.choice }) && this.view.mode !== "smart" && el.dataset.choice !== "off") await this.run("set_mode", { mode: "smart" });
+        return;
+      case "limit": {
+        const limit = Math.max(10, +el.value);
+        el.value = limit;
+        if (!(await this.run("set_limit", { limit_soc: limit }))) el.value = el.dataset.value;
+        this.ui.limit = null;
+        return this.render();
+      }
       case "vehicle":
         if (el.value === "guest") { el.value = el.dataset.value; el.blur(); return this.show("guest"); }
         if (el.value) await this.run("select_vehicle", { vehicle_id: el.value });
@@ -535,9 +704,32 @@ export class HascBase extends HTMLElement {
       case "delete_guest_profile": return this.confirm(el) && this.run(name, { profile_id: id });
       case "edit_vehicle": return this.show("vehicle", { edit: id });
       case "delete_vehicle": return this.confirm(el) && this.run(name, { vehicle_id: id });
-      case "edit_plan": return this.show("plan", { planEdit: id });
-      case "delete_plan": return this.confirm(el) && this.run(name, { id });
-      case "toggle_plan": { const plan = this.view.plans.find((p) => p.id === id); if (!(await this.run("save_plan", { ...plan, enabled: el.checked }))) el.checked = plan.enabled; return; }
+      case "auto_share": if (!(await this.run("update_settings", { settings: { auto_pv_share: el.checked } }))) el.checked = this.view.settings.auto_pv_share; this.previewKey = null; return this.render();
+      case "plan_show": this.ui.planSel = id; return this.render();
+      case "plan_days": this.ui.days = this.ui.days === id ? null : id; this.ui.planSel = id; return this.render();
+      case "plan_date": return this.editPlan(id, { date: el.value });
+      case "plan_goal": return this.editPlan(id, { target_soc: +el.value });
+      case "plan_on": return this.editPlan(id, { enabled: el.checked });
+      case "plan_time": return el.value && this.editPlan(id, { time: el.value }, 1500);
+      case "plan_weekday": {
+        const days = [...el.closest(".days").querySelectorAll("input")].filter((x) => x.checked).map((x) => +x.dataset.day);
+        if (days.length) return this.editPlan(id, { weekdays: days });
+        el.checked = true;
+        this.ui.planError = { id, text: this.t("one_day") };
+        return this.render();
+      }
+      case "add_plan": {
+        const car = this.view.vehicles.find((x) => x.id === this.view.vehicle_id), key = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+        this.drafts[key] = this.newPlan(car, key, { weekdays: [0, 1, 2, 3, 4] });
+        return this.editPlan(key, {});
+      }
+      case "plan_delete": this.ui.planDelete = id; return this.render();
+      case "plan_delete_no": this.ui.planDelete = null; return this.render();
+      case "plan_delete_yes":
+        clearTimeout(this.saving[id]);
+        delete this.drafts[id];
+        this.ui.planDelete = null;
+        return this.run("delete_plan", { id });
       case "set_control": if (!(await this.run(name, { active: el.checked }))) el.checked = this.view.control_active; return;
       case "revoke_commissioning": return this.confirm(el) && this.run(name, { scope });
       case "mapping":

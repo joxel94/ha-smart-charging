@@ -127,6 +127,17 @@ async def test_identical_inputs_give_identical_commands():
     assert runs[0] == runs[1] and runs[0]
 
 
+async def test_limit_and_continuous_actions():
+    sim = await make()
+    await sim.perform("set_limit", {"limit_soc": 70})
+    await sim.perform("set_continuous", {"value": "once"})
+    view = sim.view()
+    assert view["soc_limit"] == 70 and view["continuous"] == "once"
+    for action, data in (("set_limit", {"limit_soc": 5}), ("set_continuous", {})):
+        with pytest.raises(lab.SimulationError):
+            await sim.perform(action, data)
+
+
 async def test_time_and_forecast_changes():
     sim = await make()
     await sim.perform("step", {"steps": 60})

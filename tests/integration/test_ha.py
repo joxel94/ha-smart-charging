@@ -1,6 +1,8 @@
 """Both integrations in a real Home Assistant core."""
 
 import json
+import pathlib
+import re
 from datetime import timedelta
 
 import pytest
@@ -11,6 +13,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from custom_components.ha_smart_charging import frontend_hash
 from custom_components.ha_smart_charging.adapters import shelly_topac
 from custom_components.ha_smart_charging.core.models import (
     CommandRecord,
@@ -185,7 +188,16 @@ async def test_forecast_solar_service_feeds_the_plan(ha):
     assert len(seen) == 1 and seen[0]["config_entry"] == "plant"
     assert data["forecast"]["pv_problem"] is None
     # 6000 W minus 20 % margin minus 300 W base load
-    assert data["forecast"]["slots"][0]["surplus_w"] == 4500
+    assert data["forecast"]["slots"][0]["surplus_w"] == pytest.approx(4500)
+
+
+async def test_card_url_follows_the_content(tmp_path):
+    """Browsers must not mix an old module with a new card."""
+    (tmp_path / "a.js").write_text("1")
+    first = frontend_hash(tmp_path)
+    assert first == frontend_hash(tmp_path)
+    (tmp_path / "a.js").write_text("2")
+    assert first != frontend_hash(tmp_path)
 
 
 async def test_unavailable_wallbox(ha):
@@ -273,3 +285,46 @@ def test_v1_migration_keeps_everything():
     assert engine["settings"]["pv_share_pct"] == 50
     assert engine["settings"]["min_current_a"] == 6
     assert new["legacy_v1"] == old and new["control_active"] is False
+
+
+def test_every_reason_is_known_everywhere():
+    """A reason missing in the enum sensor would stop the sensor from updating."""
+    from custom_components.ha_smart_charging.sensor import REASONS
+
+    root = pathlib.Path("custom_components/ha_smart_charging")
+    code = "".join((root / "core" / f"{n}.py").read_text("utf-8")
+                   for n in ("controller", "engine"))
+    used = set(re.findall(r'(?:halt|stop)\(\s*"(\w+)"', code))
+    for line in re.findall(r"d(?:ecision)?\.reason(?:, d\.limit)? = (.+)", code):
+        used |= set(re.findall(r'"(\w+)"', line)) - {
+            "vehicle", "user", "pv", "data", "plan", "grid", "phase"}
+    assert {"continuous", "pv_short", "phase_switching", "plan_grid_max",
+            "min_soc"} <= used
+    assert used <= set(REASONS)
+    card = (root / "frontend" / "hasc-i18n.js").read_text("utf-8")
+    keys = re.findall(r'(?:^|, ) *(\w+): \[+"', card, re.M)
+    assert len(keys) > 300
+    assert not {k for k in keys if keys.count(k) > 1}  # the last one would win
+    for reason in REASONS:
+        assert f" r_{reason}: [" in card, reason
+    for lang in ("de", "en"):
+        text = json.loads((root / "translations" / f"{lang}.json").read_text("utf-8"))
+        assert set(text["entity"]["sensor"]["status"]["state"]) == set(REASONS)
+
+
+async def test_limit_and_continuous_entities(ha):
+    await ha.setup_product()
+    await ha.call("save_vehicle", name="Auto")
+    await ha.call("set_mode", mode="smart")
+    states = ha.hass.states
+    select = next(s for s in states.async_all("select")
+                  if "once" in s.attributes["options"])
+    assert select.state == "off"
+    call = ha.hass.services.async_call
+    await call("select", "select_option",
+               {"entity_id": select.entity_id, "option": "once"}, blocking=True)
+    await call("ha_smart_charging", "set_limit", {"limit_soc": 70}, blocking=True)
+    await ha.hass.async_block_till_done()
+    assert states.get(select.entity_id).state == "once"
+    assert "continuous" in {s.state for s in states.async_all("sensor")}
+    assert "70" in {s.state.removesuffix(".0") for s in states.async_all("number")}

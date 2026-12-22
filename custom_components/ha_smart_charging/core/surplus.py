@@ -19,11 +19,12 @@ def pv_current(
 ) -> float | None:
     """Current satisfying the minimum PV share (0..1), None when impossible.
 
+    Without any surplus there is no PV charging, even at a share of 0.
     Grid power only bridges up to the next raster step (or the minimum current)
     and never beyond what the PV share allows.
     """
     p_min = cap.min_a * w_per_a
-    if not cap.valid or (share > 0 and surplus_w < share * p_min - 1e-6):
+    if not cap.valid or surplus_w <= 0 or surplus_w < share * p_min - 1e-6:
         return None
     amps = cap.floor(surplus_w / w_per_a) or cap.min_a
     following = cap.floor(amps + cap.step_a)

@@ -8,6 +8,8 @@ PV-Überschussladen und Ladepläne für eine Wallbox in Home Assistant, ausgeleg
 
 ## Installation
 
+Ausführliche Anleitung für ein laufendes System: [docs/INSTALLATION.md](docs/INSTALLATION.md)
+
 1. Den Ordner `custom_components/ha_smart_charging` nach `/config/custom_components/` kopieren oder das Repository in HACS als benutzerdefiniertes Repository (Integration) hinzufügen.
 2. Home Assistant neu starten.
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → HA Smart Charging**.
@@ -49,9 +51,24 @@ Bei Unstimmigkeiten sperrt die Integration das Laden dauerhaft, auch über Neust
 - **Aus**: keine Ladefreigabe.
 - **Smart**: PV-Überschuss, und Netzstrom nur, wenn ein Ladeplan ihn braucht, dann so spät wie möglich.
 - **Schnell**: maximal zulässiger Strom.
-- **Dauerhaft laden**: Übersteuerung bis zu einer Endzeit oder Energiemenge, danach wieder Smart.
+- **Dauerhaft laden** (Pfeil am Smart-Knopf): Smart ohne Unterbrechung, mindestens mit Minimalstrom, auch aus dem Netz. „Nur 1×“ gilt bis zum Abstecken, „Immer“ wird für das Fahrzeug gespeichert.
+- **Schnell laden bis …**: maximaler Strom bis zu einer Endzeit oder Energiemenge, danach wieder Smart.
 
-**Mindest-PV-Anteil:** Bei 100 % lädt das Auto nur mit Überschuss. Darunter darf Netzstrom bis zum nächsten Ladeschritt ergänzen. Bei 0 % lädt es in Smart immer mindestens mit Minimalstrom.
+**Ladelimit:** Den Griff auf dem Ladebalken ziehen. Mit Sonne lädt das Auto bis zum Limit. Ein Ladeplan mit höherem Ziel lädt darüber hinaus.
+
+**Energiefluss:** Der Balken oben zeigt, woher der Strom gerade kommt und wohin er fließt. Der Hausverbrauch wird aus Netz, PV und Wallbox berechnet und enthält alle übrigen Verbraucher.
+
+**Phasen (Automatisch):** Lädt nichts mehr, geht das Schütz nach 2 Minuten auf eine Phase zurück. Vor jedem Start wird zuerst die passende Phasenzahl gewählt, dann erst geladen. Ohne laufende Ladung liegt zwischen zwei Wechseln mindestens 1 Minute, während einer Ladung sind es 15 Minuten. Alle Zeiten sind einstellbar. Eine fest gewählte Phasenzahl bleibt unverändert.
+
+**Mindest-PV-Anteil:** Bei 100 % lädt das Auto nur mit Überschuss. Darunter darf Netzstrom bis zum nächsten Ladeschritt ergänzen. Bei 0 % genügt jeder Überschuss über 0. Als Überschuss zählt, was nach Hausverbrauch und Netzreserve (Standard 200 W) übrig bleibt.
+
+**PV-Anteil automatisch:** Senkt den Anteil alle 5 Minuten so weit, bis der nächste Ladeplan laut Prognose ohne Netzladefenster auskommt. Reicht der Überschuss allein, bleibt es bei 100 %. Reicht auch 0 % nicht, gilt 0 %, und jede Sonne wird genutzt. Ohne Ladeplan sinkt der Anteil höchstens auf 50 %. Der Schalter steht in den Einstellungen und in der Planvorschau, die Begründung unter „Warum?“. Ohne brauchbare Prognose gilt der Regler.
+
+**Mindestladung:** Je Fahrzeug einstellbar (Einstellungen → Fahrzeuge). Liegt der Ladestand darunter, lädt Smart sofort mit voller Leistung, auch aus dem Netz. Danach geht es normal weiter. „Aus“ bleibt aus, und das Ladelimit gilt weiter. 0 schaltet die Mindestladung ab. Ladepläne rechnen das sofortige Laden mit ein, das Diagramm zeigt es orange.
+
+**Prognose:** Das Laden startet erst, wenn der Überschuss stabil ist und laut Prognose mindestens 30 Minuten anhält. Auch ein Phasenwechsel passiert nur, wenn Messwert und Prognose zusammen einen Vorteil für die nächste Stunde ergeben. Der Vergleich steht unter **Warum?**.
+
+**Ladepläne:** Oben steht immer ein einmaliger Plan, darunter beliebig viele wiederholende. Tag, Zeit, Ladeziel und Schalter liegen in einer Zeile, jede Änderung wird sofort gespeichert. Die Vorschau zeigt den gewählten Plan (Klick auf `#1`, `#2` …), auch wenn er noch ausgeschaltet ist. Im Diagramm sind „Jetzt“ und die Abfahrt eingezeichnet.
 
 Alle Aktionen gibt es auch als Home-Assistant-Dienste, etwa `ha_smart_charging.set_mode`, `save_plan` oder `start_guest`.
 
@@ -87,5 +104,5 @@ Gespeicherte Daten werden beim ersten Start umgewandelt, die Originaldaten bleib
 
 - Kein Test an echter Hardware, siehe [DEVELOPMENT.md](DEVELOPMENT.md).
 - Ein Ladepunkt je Eintrag, das Fahrzeug wird von Hand gewählt.
-- Zwischen zwei Phasenwechseln liegen mindestens 15 Minuten (einstellbar ab 5). Das gilt auch, wenn die Phasenzahl von Hand gewählt wird.
+- Während einer Ladung liegen zwischen zwei Phasenwechseln mindestens 15 Minuten (einstellbar ab 5). Das gilt auch, wenn die Phasenzahl von Hand gewählt wird.
 - Prognosen und Fertigstellungszeiten sind Schätzungen, keine Zusagen.

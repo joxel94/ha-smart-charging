@@ -20,7 +20,8 @@ async def async_setup_entry(
 ) -> None:
     c = entry.runtime_data
     async_add_entities([
-        ModeSelect(c, "mode"), PhaseSelect(c, "phase_mode"), VehicleSelect(c, "vehicle")])
+        ModeSelect(c, "mode"), ContinuousSelect(c, "continuous"),
+        PhaseSelect(c, "phase_mode"), VehicleSelect(c, "vehicle")])
 
 
 class ModeSelect(SmartChargingEntity, SelectEntity):
@@ -32,6 +33,17 @@ class ModeSelect(SmartChargingEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         await self.execute("set_mode", {"mode": option})
+
+
+class ContinuousSelect(SmartChargingEntity, SelectEntity):
+    _attr_options = ["off", "once", "always"]  # noqa: RUF012
+
+    @property
+    def current_option(self) -> str:
+        return self.view["continuous"]
+
+    async def async_select_option(self, option: str) -> None:
+        await self.execute("set_continuous", {"value": option})
 
 
 class PhaseSelect(SmartChargingEntity, SelectEntity):

@@ -142,6 +142,11 @@ ACTIONS: dict[str, Action] = {
         vol.Optional("until"): _when, vol.Optional("limit_kwh"): _num(0.1, 200),
     }, _start_override),
     "cancel_override": Action({}, lambda c, d: c.engine.cancel_override()),
+    "set_continuous": Action(
+        {vol.Required("value"): vol.In(["off", "once", "always"])},
+        lambda c, d: c.engine.set_continuous(d["value"])),
+    "set_limit": Action({vol.Required("limit_soc"): _num(10, 100)},
+                        lambda c, d: c.engine.set_limit(d["limit_soc"])),
     "save_plan": Action({
         vol.Optional("id"): cv.string,
         vol.Required("vehicle_id"): cv.string,
@@ -163,11 +168,13 @@ ACTIONS: dict[str, Action] = {
         vol.Optional("limit_entity"): vol.Any(None, cv.entity_id),
         vol.Optional("range_entity"): vol.Any(None, cv.entity_id),
         vol.Optional("limit_soc"): _num(10, 100),
+        vol.Optional("min_soc"): _num(0, 100),
         vol.Optional("max_current_a"): _num(6, 32),
         vol.Optional("max_power_w"): _num(1380, 22000),
         vol.Optional("phases"): vol.All(vol.Coerce(int), vol.In([1, 2, 3])),
         vol.Optional("efficiency"): _num(0.5, 1),
         vol.Optional("default_target_soc"): _num(10, 100),
+        vol.Optional("continuous"): cv.boolean,
     }, _save_vehicle, True),
     "delete_vehicle": Action({vol.Required("vehicle_id"): cv.string},
                              lambda c, d: c.engine.delete_vehicle(d["vehicle_id"]), True),
@@ -197,6 +204,15 @@ ACTIONS: dict[str, Action] = {
     "revoke_commissioning": Action(
         {vol.Required("scope"): vol.In(["control", "phase"])}, _revoke, True),
 }
+
+
+def preview_plan(
+    coordinator: SmartChargingCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Calculate a plan without storing it. Only for the card."""
+    plan = vol.Schema(ACTIONS["save_plan"].schema)(data)
+    return coordinator.engine.preview_plan(
+        ChargePlan(**{"id": "", **plan}), dt_util.utcnow())
 
 
 async def async_execute(

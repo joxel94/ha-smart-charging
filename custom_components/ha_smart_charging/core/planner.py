@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -11,6 +12,18 @@ from .surplus import pv_current
 from .validation import ChargerCapabilities
 
 MIN_PV_RUN = timedelta(minutes=30)
+
+
+@dataclass(slots=True)
+class PlanRequest:
+    id: str
+    deadline: datetime
+    need_kwh: float = 0.0
+    target_soc: float | None = None
+    target_kwh: float | None = None
+    kwh_per_pct: float = 1.0
+    problem: str | None = None
+    pv_max_kwh: float | None = None  # PV energy allowed below the charge limit
 
 
 def ac_energy_kwh(
@@ -47,20 +60,25 @@ def next_deadline(plan: ChargePlan, now: datetime, tz: ZoneInfo) -> datetime | N
 def _pv_powers(
     slots: list[SurplusSlot],
     share: float,
-    w_per_a: float,
-    cap: ChargerCapabilities,
+    options: list[tuple[float, ChargerCapabilities]],
     limit_w: float,
+    reserve_w: float = 0.0,
 ) -> list[float]:
-    """Charging power per slot in PV operation; too short windows are dropped."""
+    """Charging power per slot in PV operation; too short windows are dropped.
+
+    ``reserve_w`` stays unused, exactly as in the live regulation.
+    ``options`` are the usable phase counts. As in real operation the one with the
+    most PV and least grid energy is used.
+    """
     powers = []
     for slot in slots:
-        # share 0 would allow unconditional grid charging; do not plan with that
-        amps = (
-            pv_current(slot.surplus_w, max(share, 0.01), w_per_a, cap)
-            if slot.surplus_w > 0
-            else None
-        )
-        powers.append(0.0 if amps is None else min(amps * w_per_a, limit_w))
+        best = 0.0
+        for w_per_a, cap in options:
+            amps = pv_current(slot.surplus_w - reserve_w, share, w_per_a, cap)
+            power = 0.0 if amps is None else min(amps * w_per_a, limit_w)
+            if power and (not best or _solar_gain(power, slot) > _solar_gain(best, slot)):
+                best = power
+        powers.append(best)
     index = 0
     while index < len(powers):
         if not powers[index]:
@@ -74,6 +92,35 @@ def _pv_powers(
             powers[index:stop] = [0.0] * (stop - index)
         index = stop
     return powers
+
+
+def _solar_gain(power: float, slot: SurplusSlot) -> float:
+    """PV minus grid power."""
+    return 2 * min(power, slot.surplus_w) - power
+
+
+def fill_like_yesterday(slots: list[SurplusSlot]) -> list[SurplusSlot]:
+    """Days after the end of the PV forecast are assumed to be like the day before.
+
+    Only for choosing the PV share. Plans never rely on it.
+    """
+    filled: list[SurplusSlot] = []
+    for index, slot in enumerate(slots):
+        if slot.net_w is None and index >= 96 and filled[index - 96].net_w is not None:
+            slot = replace(slot, net_w=filled[index - 96].net_w,
+                           surplus_w=filled[index - 96].surplus_w)
+        filled.append(slot)
+    return filled
+
+
+def _split(slots: list[SurplusSlot], at: datetime) -> list[SurplusSlot]:
+    parts: list[SurplusSlot] = []
+    for slot in slots:
+        if slot.start < at < slot.end:
+            parts += [replace(slot, end=at), replace(slot, start=at)]
+        else:
+            parts.append(slot)
+    return parts
 
 
 def _hours(delta: timedelta) -> float:
@@ -94,11 +141,17 @@ def compute_plan(
     max_power_w: float,
     buffer: timedelta,
     phases: int,
+    pv_max_kwh: float | None = None,
+    pv_options: list[tuple[float, ChargerCapabilities]] | None = None,
+    reserve_w: float = 0.0,
+    boost_kwh: float = 0.0,
 ) -> PlanResult:
     """Plan ``need_kwh`` (AC side) until the deadline.
 
     The grid block is contiguous and ends at the soft end time, so the latest
     start is where PV energy before it plus the block covers the need.
+    ``boost_kwh`` is charged first, at once and with full power (minimum charge).
+    ``pv_max_kwh`` caps PV charging, e.g. at the charge limit below the target.
     """
     soft_end = max(now, deadline - buffer)
     p_plan = min(plan_a * w_per_a, max_power_w)
@@ -109,7 +162,22 @@ def compute_plan(
         phases=phases,
     )
     slots = [s for s in slots if s.start < deadline]
-    powers = _pv_powers(slots, share, w_per_a, cap, p_plan)
+    boost_kwh = min(boost_kwh, need_kwh)
+    begin = now  # end of the boost, from here on the plan is free
+    if boost_kwh > 0 and p_max > 0:
+        begin = min(deadline, now + timedelta(hours=boost_kwh * 1000 / p_max))
+        slots = _split(slots, begin)
+        result.boost_kwh, result.boost_end = round(boost_kwh, 2), begin
+    powers = _pv_powers(
+        slots, share, pv_options or [(w_per_a, cap)], p_plan, reserve_w)
+    powers = [p_max if s.start < begin else p
+              for s, p in zip(slots, powers, strict=True)]
+    if pv_max_kwh is not None:
+        left = pv_max_kwh
+        for index, slot in enumerate(slots):
+            hours = _hours(slot.end - slot.start)
+            powers[index] = min(powers[index], left * 1000 / hours)
+            left = max(0.0, left - powers[index] * hours / 1000)
 
     if need_kwh <= 0.01:
         result.status = PlanStatus.REACHED
@@ -131,11 +199,13 @@ def compute_plan(
 
     grid_start: datetime | None = None
     if pv_until(soft_end) < need_kwh:
-        grid_start = now
+        grid_start = begin
         # walk backwards; coverage grows monotonically as p_plan >= PV power
         for slot, power in zip(reversed(slots), reversed(powers), strict=True):
             if slot.start >= soft_end:
                 continue
+            if slot.start < begin:
+                break
             covered = pv_until(slot.start) + p_plan * _hours(soft_end - slot.start) / 1000
             if covered >= need_kwh:
                 gain = p_plan - power
@@ -145,7 +215,9 @@ def compute_plan(
                 break
 
     grid_w = p_plan
-    if grid_start == now and p_plan * _hours(deadline - now) / 1000 < need_kwh:
+    if grid_start == begin and (
+        pv_until(begin) + p_plan * _hours(deadline - begin) / 1000 < need_kwh
+    ):
         grid_w = p_max
         possible = p_max * _hours(deadline - now) / 1000
         result.status = (
@@ -154,7 +226,13 @@ def compute_plan(
         result.achievable_kwh = round(min(possible, need_kwh), 2)
 
     result.grid_start = grid_start
+    result.pv_share_pct = round(share * 100)
+    if grid_start is not None:
+        result.window_kwh = round(max(0.0, need_kwh - pv_until(grid_start)), 2)
     _timeline(result, slots, powers, need_kwh, grid_start, grid_w)
+    for planned in result.slots:
+        if planned.start < begin and planned.planned_w > 0:
+            planned.kind = "boost"
     return result
 
 

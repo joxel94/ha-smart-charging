@@ -1,4 +1,5 @@
-// Browser checks against the running Docker instance (docker/setup.mjs first).
+// Browser checks against the running Docker instance. Start with tests/ui/run.sh ui.mjs,
+// which puts plans and settings of the instance back afterwards.
 // Uses the installed Chrome; screenshots go to tests/ui/output.
 import { mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ async function open(path, width, height, scheme, problems) {
   page.on("console", (m) => { if (m.type() === "error" && /hasc|smart-charging/.test(m.text() + m.location().url) && !/sw-modern/.test(m.text())) problems.push(m.text()); });
   await page.goto(BASE + path);
   const card = page.locator(path.endsWith("testlab") ? "ha-smart-charging-test-lab-card" : "ha-smart-charging-card");
-  await card.locator(".stats").waitFor();
+  await card.locator("#main .stats").waitFor();
   return { page, card, context };
 }
 // Nothing may stick out of the card or dialog, and targets must be large enough.
@@ -58,6 +59,8 @@ const parts = {
       });
       await page.waitForTimeout(800);
       await layout(card, name); await shot(page, `${name}-card`);
+      await card.locator('.actions [data-open="plan"]').click();
+      await card.locator("#plan-preview .mark").first().waitFor(); await close(card);
       for (const dialog of ["plan", "why", "commands", "settings"]) {
         await card.locator(`.actions [data-open="${dialog}"]`).click();
         await card.locator("dialog[open] h2").waitFor();
@@ -73,27 +76,59 @@ const parts = {
   },
   async flows(problems) {
     const { page, card, context } = await open("/smart-charging/laden", 1100, 900, "dark", problems);
+    await card.evaluate(async (host) => {
+      for (const plan of host.view.plans) await host.send("delete_plan", { id: plan.id });
+      await host.send("update_settings", { settings: { pv_share_pct: 100, auto_pv_share: false } });
+      await host.send("set_continuous", { value: "off" });
+      await host.send("set_limit", { limit_soc: 100 });
+    });
     const pressed = (mode) => card.locator(`[data-mode="${mode}"][aria-pressed="true"]`).waitFor();
     await card.locator('[data-mode="off"]').click(); await pressed("off");
     await card.locator('[data-mode="smart"]').click(); await pressed("smart");
     // plan: validation, create, edit, delete
     await card.locator('.actions [data-open="plan"]').click();
-    const plans = await card.locator('[data-act="edit_plan"]').count();
-    const form = card.locator('form[data-form="save_plan"]');
-    await form.locator('[name="target_soc"]').fill("85");
-    await form.locator('label:has([name="repeat"])').click();
-    await form.locator('[name="date"]').evaluate((el) => { el.removeAttribute("min"); el.value = "2020-01-01"; });
-    await form.locator("button.primary").click();
-    await form.locator('[data-err=""]', { hasText: "Vergangenheit" }).waitFor();
-    await form.locator('label:has([name="repeat"])').click();
-    for (let i = 5; i < 7; i++) await form.locator(`label:has([name="weekdays"][value="${i}"])`).click();
-    await form.locator("button.primary").click();
-    await card.locator('[data-act="edit_plan"]').nth(plans).waitFor();
-    await shot(page, "flow-plan");
-    await card.locator('[data-act="edit_plan"]').nth(plans).click();
-    assert.equal(await card.locator('form [name="target_soc"]').inputValue(), "85");
+    const host = await card.elementHandle(), row = (n) => card.locator(".pl").nth(n);
+    const stored = (check) => page.waitForFunction(([el, src]) => new Function("plans", `return ${src}`)(el.view.plans), [host, check]);
+    // the single plan is always there; its preview works before it is switched on
+    await card.locator("#plan-preview").waitFor();
+    assert.equal(await card.locator(".pl").count(), 1);
+    await row(0).locator('[data-act="plan_goal"]').selectOption("90");
+    await stored("plans.length === 1 && plans[0].target_soc === 90 && !plans[0].enabled");
+    await card.locator("#plan-preview h3", { hasText: "90 % bis" }).waitFor();
+    // today with a time that has passed: explained, plan stays off
+    const past = await card.evaluate((host) => host.localDate(0));
+    await row(0).locator('[data-act="plan_date"]').selectOption(past);
+    await row(0).locator('[data-act="plan_time"]').fill("00:00");
+    await row(0).locator('[data-act="plan_on"]').check();
+    await row(0).locator(".err", { hasText: "Vergangenheit" }).waitFor();
+    await stored("plans.length === 1 && !plans[0].enabled");
+    // repeating plan: add, weekdays, time, switch on
+    await card.locator('[data-act="add_plan"]').click();
+    await stored("plans.length === 2 && plans[1].weekdays.length === 5 && !plans[1].enabled");
+    await row(1).locator('[data-act="plan_days"]').click();
+    for (const i of [5, 6]) await row(1).locator(`label:has([data-day="${i}"])`).click();
+    await row(1).locator(".pick", { hasText: "Täglich" }).waitFor();
+    await layout(card, "flow-plan-days"); await shot(page, "flow-plan-days");
+    await row(1).locator('[data-act="plan_days"]').click();
+    await row(1).locator('[data-act="plan_time"]').fill("06:30");
+    await row(1).locator('[data-act="plan_goal"]').selectOption("85");
+    await row(1).locator('[data-act="plan_on"]').check();
+    await stored("plans[1].enabled && plans[1].time === '06:30' && plans[1].target_soc === 85 && plans[1].weekdays.length === 7");
+    // chart: now and departure
+    const marks = card.locator("#plan-preview .mark");
+    await marks.filter({ hasText: /^Jetzt \d\d:\d\d$/ }).waitFor();
+    await marks.filter({ hasText: /^Abfahrt .*06:30$/ }).waitFor();
+    await card.locator("#plan-preview").scrollIntoViewIfNeeded();
+    await layout(card, "flow-plan"); await shot(page, "flow-plan");
+    // the switch for the automatic share is next to the share it explains
+    const share = card.locator("#plan-preview p", { hasText: "PV-Anteil" });
+    await share.filter({ hasText: "100 % fest eingestellt" }).waitFor();
+    await card.locator('[data-act="auto_share"]').check();
+    await share.filter({ hasText: /^PV-Anteil: \d+ % automatisch/ }).waitFor();
+    await card.locator('[data-act="auto_share"]').uncheck();
+    await share.filter({ hasText: "100 % fest eingestellt" }).waitFor();
     await close(card);
-    await card.locator(".stats").waitFor();
+    await card.locator("#main .stats").waitFor();
     assert.match(await card.locator("#main").innerText(), /85 %/);
     // typed text survives live updates
     await card.locator('.actions [data-open="settings"]').click();
@@ -106,6 +141,40 @@ const parts = {
     await card.locator(".toast", { hasText: "Gespeichert" }).waitFor();
     await page.keyboard.press("Escape");
     await card.locator(".chip", { hasText: "95 %" }).waitFor();
+    // automatic PV share explains itself
+    await card.evaluate((host) => host.send("update_settings", { settings: { auto_pv_share: true } }));
+    await card.locator('.actions [data-open="why"]').click();
+    const why = card.locator("#auto-share"); await why.waitFor({ timeout: 90000 });
+    assert.match(await why.innerText(), /Auto: \d+ %[^{}]*kWh[^{}]*$/);
+    console.log(`     ${(await why.innerText()).replace(/\s+/g, " ")}`);
+    await layout(card, "flow-auto-share"); await why.scrollIntoViewIfNeeded(); await shot(page, "flow-auto-share");
+    await close(card);
+    await card.evaluate((host) => host.send("update_settings", { settings: { auto_pv_share: false } }));
+    // minimum charge: refused above the limit, then charging at once
+    const minimum = async (value) => {
+      await card.locator('.actions [data-open="settings"]').click();
+      await card.locator('[data-tab="vehicles"]').click();
+      await card.locator('[data-act="edit_vehicle"]').first().click();
+      const edit = card.locator('form[data-form="save_vehicle"]');
+      await edit.locator('[name="min_soc"]').fill(value); await edit.locator("button.primary").click();
+      return edit;
+    };
+    await card.evaluate((host) => host.send("set_limit", { limit_soc: 90 }));
+    const refused = await minimum("95");
+    await refused.locator(".err", { hasText: "über dem Ladelimit" }).waitFor(); await layout(card, "flow-vehicle"); await shot(page, "flow-vehicle"); await close(card);
+    await (await minimum("70")).waitFor({ state: "hidden" });
+    await card.locator("#main p", { hasText: "unter der Mindestladung" }).waitFor({ timeout: 120000 }); // three phases first
+    await card.locator("#main .low", { hasText: "Min. 70 %" }).waitFor();
+    assert.match(await card.locator(".chips").innerText(), /95 % fest/); assert.match(await card.locator("#main .stats").innerText(), /Geladen/);
+    await layout(card, "flow-minimum"); await shot(page, "flow-minimum");
+    await card.locator('.actions [data-open="plan"]').click();
+    await card.locator("#boost", { hasText: "bis zur Mindestladung" }).waitFor();
+    assert.ok((await card.locator("#plan-preview path.boost").getAttribute("d")).length > 10);
+    await card.locator("#plan-preview").scrollIntoViewIfNeeded();
+    await layout(card, "flow-boost"); await shot(page, "flow-boost"); await close(card);
+    await (await minimum("0")).waitFor({ state: "hidden" });
+    await card.locator("#main p", { hasText: "unter der Mindestladung" }).waitFor({ state: "detached" });
+    await card.evaluate((host) => host.send("set_limit", { limit_soc: 100 }));
     // guest
     await card.locator("select.vehicle").selectOption("guest");
     await card.locator('form[data-form="start_guest"] [name="target_kwh"]').fill("5");
@@ -116,7 +185,34 @@ const parts = {
     await shot(page, "flow-guest");
     await card.locator('[data-act="end_guest"]').click();
     await card.locator('[role="progressbar"]').waitFor();
-    // continuous charging
+    // charge limit slider: keyboard and mouse, stored in the backend
+    const slider = card.locator('input[data-act="limit"]'), limit = card.locator("[data-limit]");
+    await slider.focus(); await page.keyboard.press("ArrowLeft");
+    await limit.filter({ hasText: "95 %" }).waitFor();
+    const box = await slider.boundingBox(), at = (pct) => box.x + 8 + ((box.width - 16) * pct) / 100;
+    await page.mouse.move(at(95), box.y + 22); await page.mouse.down();
+    await page.mouse.move(at(70), box.y + 22, { steps: 5 });
+    assert.equal(await limit.innerText(), "70 %"); // follows while dragging
+    await page.mouse.up();
+    await page.waitForFunction((el) => el.getRootNode().host.view.soc_limit === 70, await slider.elementHandle());
+    await shot(page, "flow-limit");
+    await slider.focus(); await page.keyboard.press("End");
+    await limit.filter({ hasText: "100 %" }).waitFor();
+    // Smart menu: continuous charging once, always, off
+    await card.locator('[data-act="smart_menu"]').click();
+    for (const c of ["once", "always"]) {
+      await card.locator(`[data-choice="${c}"]`).click();
+      await card.locator(`[data-choice="${c}"][aria-pressed="true"]`).waitFor();
+      await card.locator(".caret", { hasText: c === "once" ? "1×" : "∞" }).waitFor();
+    }
+    await page.setViewportSize({ width: 320, height: 1000 });
+    await layout(card, "continuous"); await shot(page, "flow-continuous");
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await card.locator('[data-choice="off"]').click();
+    await card.locator('[data-choice="off"][aria-pressed="true"]').waitFor();
+    await card.locator('[data-act="smart_menu"]').click();
+    await card.locator('[data-choice="off"]').waitFor({ state: "detached" });
+    // fast charging until a limit
     await card.locator('button[data-open="override"]').click();
     await card.locator('[name="limit_kwh"]').fill("3");
     await card.locator('form[data-form="start_override"] button.primary').click();
@@ -130,9 +226,9 @@ const parts = {
     await card.locator('form[data-form="update_settings"] button.primary').click();
     await card.locator(".toast").waitFor(); await close(card);
     await card.locator('.actions [data-open="plan"]').click();
-    const remove = card.locator('[data-act="delete_plan"]').nth(plans);
-    await remove.click(); await remove.click();
-    await card.locator('[data-act="edit_plan"]').nth(plans).waitFor({ state: "detached" });
+    await row(1).locator('[data-act="plan_delete"]').click();
+    await row(1).locator('[data-act="plan_delete_yes"]').click();
+    await stored("plans.length === 1");
     await context.close();
   },
   async lab(problems) {
@@ -158,7 +254,7 @@ const parts = {
         const soc = card.locator("#i-soc");
         await card.locator("summary", { hasText: /^Fahrzeug$/ }).click();
         await soc.fill("77"); await soc.press("Enter");
-        await card.locator(".row b", { hasText: "77 %" }).waitFor();
+        await card.locator(".trio b", { hasText: "77 %" }).waitFor();
         await card.locator('[data-act="run"]').click();
         await card.locator('[data-act="pause"]').click();
         await card.locator('[data-act="run"]').waitFor();

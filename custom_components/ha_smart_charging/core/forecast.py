@@ -154,6 +154,7 @@ class SurplusSlot:
     pv_w: float | None
     load_w: float
     surplus_w: float
+    net_w: float | None = None  # surplus before clipping, None without PV forecast
 
 
 def surplus_slots(
@@ -177,8 +178,8 @@ def surplus_slots(
         pv_w = pv.average(start, end) if pv else None
         load_w = load.average(start, end) if load else None
         house = base_load_w if load_w is None else load_w
-        usable = 0.0 if pv_w is None else max(0.0, pv_w * (1 - uncertainty) - house)
-        slots.append(SurplusSlot(start, end, pv_w, house, usable))
+        net = None if pv_w is None else pv_w * (1 - uncertainty) - house
+        slots.append(SurplusSlot(start, end, pv_w, house, max(0.0, net or 0.0), net))
         start, edge = end, edge + SLOT
     return slots
 

@@ -26,6 +26,7 @@ REASONS = [
     "guest_time_over", "limit_reached", "override", "fast", "plan_grid",
     "plan_grid_max", "pv_charging", "pv_bridge", "pv_hold", "pv_wait_start",
     "pv_insufficient", "grid_data_missing", "grid_limit", "phase_switching",
+    "pv_short", "continuous", "min_soc",
 ]
 
 

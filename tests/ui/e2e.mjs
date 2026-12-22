@@ -1,3 +1,4 @@
+// Start with tests/ui/run.sh e2e.mjs [long], which puts the instance back afterwards.
 // End-to-end: real Home Assistant, real adapter and sink, virtual wallbox (about a minute).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -17,7 +18,10 @@ const state = async (id) => (await api(`/api/states/${id}`)).state;
 const settings = (s) => call(D, "update_settings", { settings: s });
 async function until(what, check, seconds = 45) {
   const start = Date.now();
-  while (!(await check())) { if (Date.now() - start > seconds * 1000) throw new Error(`timeout: ${what}`); await sleep(500); }
+  while (!(await check())) { if (Date.now() - start > seconds * 1000) {
+    console.log(await card.evaluate(({ view: v }) => JSON.stringify({ now: v.now, decision: { ...v.decision, plan: v.decision.plan?.status }, phase: v.phase, release: v.release, slots: v.forecast.slots.slice(0, 5), pv: v.measured.pv_w, grid: v.measured.grid_w }, null, 1)));
+    throw new Error(`timeout: ${what}`);
+  } await sleep(500); }
   console.log(`ok   ${what} (${Math.round((Date.now() - start) / 1000)} s)`);
 }
 const entry = (await api("/api/config/config_entries/entry")).find((e) => e.domain === D);
@@ -25,10 +29,15 @@ let flow = await api("/api/config/config_entries/options/flow", { handler: entry
 flow = await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { next_step_id: "contactor" });
 await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { contactor_switch: "input_boolean.mock_contactor", contactor_feedback: "binary_sensor.mock_schuetz_rueckmeldung", contactor_interlock: "input_boolean.mock_interlock" });
 await sleep(1500);
+await call("input_number", "set_value", { entity_id: "input_number.mock_house", value: 400 });
+await call("input_number", "set_value", { entity_id: "input_number.mock_soc", value: 45 });
 await call("input_number", "set_value", { entity_id: "input_number.mock_pv", value: 7000 });
+await call(D, "acknowledge_fault", { inspected: true }).catch(() => {}); // only present after an interrupted run
 for (const scope of ["control", "phase"]) await call(D, "revoke_commissioning", { scope });
 await call("input_boolean", "turn_on", { entity_id: "input_boolean.mock_contactor" });
-await settings({ start_delay_s: 10, stop_delay_s: 10, smoothing_s: 0, phase_settle_s: 10, min_command_interval_s: 5, phase_min_interval_s: 300, phase_mode: "auto" });
+await settings({ start_delay_s: 10, stop_delay_s: 10, smoothing_s: 0, phase_settle_s: 10, min_command_interval_s: 5, phase_min_interval_s: 300, phase_idle_delay_s: 30, pv_share_pct: 100, auto_pv_share: false, phase_mode: "auto" });
+await call(D, "set_continuous", { value: "off" });
+await call(D, "set_limit", { limit_soc: 100 });
 await call(D, "set_mode", { mode: "smart" });
 
 const tokens = { ...token, hassUrl: BASE, clientId: `${BASE}/`, expires: Date.now() + 1.5e6 };
@@ -38,6 +47,8 @@ await context.addInitScript((t) => { localStorage.hassTokens = JSON.stringify(t)
 const page = await context.newPage();
 await page.goto(`${BASE}/smart-charging/laden`);
 const card = page.locator("ha-smart-charging-card");
+await card.locator(".stats").waitFor();
+await card.evaluate(async (host) => { for (const { id } of host.view.plans) await host.send("delete_plan", { id }); });
 await card.locator('.actions [data-open="settings"]').click();
 const control = card.locator('input[data-act="set_control"]');
 assert.equal(await control.isDisabled(), true);
@@ -55,17 +66,44 @@ console.log("ok   commissioning through the card");
 await page.keyboard.press("Escape");
 const target = async (n) => Number(await state("input_number.mock_current")) === n && (await state("input_boolean.mock_enable")) === "on";
 await until("PV charging with 9 A on three phases", () => target(9)); // (7000-400-200)/690
+const contactor = async (on) => (await state("binary_sensor.mock_schuetz_rueckmeldung")) === (on ? "on" : "off");
+await call(D, "set_mode", { mode: "off" });
+await until("back to one phase after charging", () => contactor(false), 100); // 30 s, at least 60 s after a change
+assert.equal(await state("input_boolean.mock_enable"), "off");
 await settings({ phase_mode: "1" });
-await until("contactor switched to one phase", async () => (await state("binary_sensor.mock_schuetz_rueckmeldung")) === "off", 360); // a recent run still enforces the 5 min pause
-await until("charging resumed with 16 A on one phase", () => target(16), 60);
+await call(D, "set_mode", { mode: "smart" });
+await until("charging with 16 A on one phase", () => target(16), 60);
 await card.locator(".badge.good", { hasText: "Steuert" }).waitFor();
 assert.equal(await state("binary_sensor.garage_virtuell_problem"), "off");
-await browser.close();
 
 execFileSync("docker", ["restart", "ha-smart-charging-test"]);
 await until("Home Assistant restarted", async () => { try { return (await state("select.garage_virtuell_betriebsart")) === "smart"; } catch { return false; } }, 60);
 await until("charging continues after the restart", () => target(16), 40);
 await call("input_number", "set_value", { entity_id: "input_number.mock_pv", value: 0 });
 await until("charging stops without sun", async () => (await state("input_boolean.mock_enable")) === "off");
+await call("input_number", "set_value", { entity_id: "input_number.mock_pv", value: 500 });
+await call("select", "select_option", { entity_id: "select.garage_virtuell_dauerhaft_laden_smart", option: "once" });
+await until("continuous charging at 6 A with little sun", () => target(6));
+await until("the open card follows after the restart", () => card.evaluate((host) => host.view.continuous === "once" && host.view.flow.import_w > 1000 && host.view.flow.pv_w === 500 && !host.view.forecast.pv_problem), 90);
+await page.waitForTimeout(1000);
+await page.screenshot({ path: "tests/ui/output/e2e-continuous.png" });
+await call("input_boolean", "turn_off", { entity_id: "input_boolean.mock_plugged" });
+await until("continuous charging ends when unplugged", async () => (await state("select.garage_virtuell_dauerhaft_laden_smart")) === "off" && (await state("input_boolean.mock_enable")) === "off");
+await call(D, "set_mode", { mode: "off" });
+await call("input_boolean", "turn_on", { entity_id: "input_boolean.mock_plugged" });
+// phases: 3P before the start, back to 1P shortly after the end
+await settings({ phase_mode: "auto" });
+const early = [];
+const watch = setInterval(async () => { if ((await state("input_boolean.mock_enable")) === "on" && (await contactor(false))) early.push(Date.now()); }, 700);
+await call(D, "set_mode", { mode: "fast" });
+await until("fast charging starts on three phases", async () => (await contactor(true)) && (await target(16)), 90);
+clearInterval(watch);
+assert.deepEqual(early, [], "charged on one phase before switching");
+if (process.argv[2] === "long") { // waits for the real minimum pause of five minutes
+  await settings({ phase_mode: "1" });
+  await until("phases changed while charging", () => contactor(false), 390);
+  await until("charging resumed on one phase", () => target(16), 90);
+}
+await browser.close();
 await call("input_number", "set_value", { entity_id: "input_number.mock_pv", value: 7000 });
-await settings({ start_delay_s: 120, stop_delay_s: 180, smoothing_s: 30, phase_settle_s: 30, min_command_interval_s: 30, phase_min_interval_s: 900, phase_mode: "auto" });
+await settings({ start_delay_s: 120, stop_delay_s: 180, smoothing_s: 30, phase_settle_s: 30, min_command_interval_s: 30, phase_min_interval_s: 900, phase_idle_delay_s: 120, phase_mode: "auto" });

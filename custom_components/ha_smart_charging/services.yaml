@@ -113,6 +113,34 @@ cancel_override:
       selector:
         config_entry:
           integration: ha_smart_charging
+set_continuous:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ha_smart_charging
+    value:
+      required: true
+      selector:
+        select:
+          options:
+            - "off"
+            - "once"
+            - "always"
+set_limit:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ha_smart_charging
+    limit_soc:
+      required: true
+      selector:
+        number:
+          min: 10
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
 save_plan:
   fields:
     config_entry_id:
@@ -163,12 +191,22 @@ save_vehicle:
       selector:
         config_entry:
           integration: ha_smart_charging
+    continuous:
+      selector:
+        boolean:
     capacity_kwh:
       selector:
         number:
           min: 1
           max: 300
           step: 0.1
+          mode: box
+    min_soc:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
           mode: box
     default_target_soc:
       selector:
