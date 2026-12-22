@@ -20,7 +20,13 @@ jobs:
       - run: npm ci
         working-directory: tests/ui
       - run: docker compose up -d && node docker/setup.mjs
-      - run: node tests/ui/ui.mjs && node tests/ui/e2e.mjs
+      - name: Browser tests
+        shell: bash
+        run: |
+          set -o pipefail
+          for t in ui e2e; do
+            node tests/ui/$t.mjs 2>&1 | tee $t.log || { echo "::error::$(tail -c 3000 $t.log | sed 's/\x1b\[[0-9;]*m//g' | sed -z 's/%/%25/g;s/\n/%0A/g')"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: tests/ui/output, if-no-files-found: ignore }

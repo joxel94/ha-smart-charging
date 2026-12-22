@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-const URL_ = "http://localhost:8123";
+const URL_ = process.env.HA_URL || "http://localhost:8123";
 const userFile = new URL("./test-user.json", import.meta.url); // local only, not in git
 if (!existsSync(userFile)) writeFileSync(userFile, JSON.stringify({ name: "Test", username: "test", password: randomBytes(12).toString("hex") }));
 const user = JSON.parse(readFileSync(userFile));

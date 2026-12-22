@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
 import { login } from "../../docker/setup.mjs";
 
-const BASE = "http://localhost:8123", D = "ha_smart_charging";
+const BASE = process.env.HA_URL || "http://localhost:8123", D = "ha_smart_charging";
 let token = await login();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = async (path, body) => {
@@ -82,7 +82,7 @@ await until("charging with 16 A on one phase", () => target(16), 60);
 await card.locator(".badge.good", { hasText: "Steuert" }).waitFor();
 assert.equal(await state("binary_sensor.garage_virtuell_problem"), "off");
 
-execFileSync("docker", ["restart", "ha-smart-charging-test"]);
+execFileSync("docker", ["restart", process.env.HA_CONTAINER || "ha-smart-charging-test"]);
 await until("Home Assistant restarted", async () => { try { return (await state("select.garage_virtuell_betriebsart")) === "smart"; } catch { return false; } }, 60);
 await until("charging continues after the restart", () => target(16), 40);
 await call("input_number", "set_value", { entity_id: "input_number.mock_pv", value: 0 });

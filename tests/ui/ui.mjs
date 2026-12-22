@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { login } from "../../docker/setup.mjs";
 
-const BASE = "http://localhost:8123", OUT = new URL("./output/", import.meta.url);
+const BASE = process.env.HA_URL || "http://localhost:8123", OUT = new URL("./output/", import.meta.url);
 mkdirSync(OUT, { recursive: true });
 const shot = (page, name) => page.screenshot({ path: decodeURIComponent(new URL(`${name}.png`, OUT).pathname.slice(process.platform === "win32" ? 1 : 0)) });
 const token = await login();
