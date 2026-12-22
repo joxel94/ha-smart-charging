@@ -1,0 +1,216 @@
+"""Safe state machine for the external L2/L3 contactor (L1 stays connected).
+
+This software sequence never replaces the independent electrical interlock.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from .models import ChargerState, Snapshot
+from .settings import Settings
+from .validation import flag, number
+
+IDLE_POWER_W = 50.0
+IDLE_CURRENT_A = 0.5
+LIVE_VOLTAGE_V = 180.0
+DEAD_VOLTAGE_V = 50.0
+
+
+class PhaseState(StrEnum):
+    IDLE = "idle"
+    STOP_REQUESTED = "stop_requested"
+    WAIT_STOP = "wait_stop"
+    VERIFY_HARDWARE_SAFE = "verify_hardware_safe"
+    SWITCH_CONTACTOR = "switch_contactor"
+    VERIFY_CONTACTOR = "verify_contactor"
+    SETTLE = "settle"
+    RESUME = "resume"
+    FAULT_LOCKOUT = "fault_lockout"
+
+
+def feedback_phases(snap: Snapshot) -> int | None:
+    closed = flag(snap.contactor_feedback)
+    return None if closed is None else (3 if closed else 1)
+
+
+def is_stopped(snap: Snapshot, now: datetime, max_age_s: float) -> bool:
+    """Charging has verifiably stopped. 0 W alone is not sufficient."""
+    if flag(snap.enabled) is not False or snap.charger_state.error is not None:
+        return False
+    if snap.charger_state.value == ChargerState.CHARGING:
+        return False
+    power = number(snap.power_w, now, max_age_s)
+    if power is None or power >= IDLE_POWER_W:
+        return False
+    for reading in (snap.current_l1, snap.current_l2, snap.current_l3):
+        if reading.configured:
+            amps = number(reading, now, max_age_s)
+            if amps is None or abs(amps) >= IDLE_CURRENT_A:
+                return False
+    return True
+
+
+def voltages_plausible(snap: Snapshot, phases: int) -> bool:
+    """Additional plausibility only, never a safety proof."""
+    for reading in (snap.voltage_l2, snap.voltage_l3):
+        if not reading.configured:
+            continue
+        volts = number(reading)
+        if volts is None:
+            return False
+        if phases == 3 and volts < LIVE_VOLTAGE_V:
+            return False
+        if phases == 1 and volts > DEAD_VOLTAGE_V:
+            return False
+    return True
+
+
+@dataclass(slots=True)
+class PhaseSwitch:
+    state: PhaseState = PhaseState.IDLE
+    target: int | None = None
+    since: datetime | None = None
+    last_switch: datetime | None = None
+    position: int | None = None
+    fault: str | None = None
+    fault_at: datetime | None = None
+    mismatch_since: datetime | None = None
+
+    @property
+    def busy(self) -> bool:
+        return self.state not in (PhaseState.IDLE, PhaseState.FAULT_LOCKOUT)
+
+    @property
+    def locked(self) -> bool:
+        return self.state is PhaseState.FAULT_LOCKOUT
+
+    def _go(self, state: PhaseState, now: datetime) -> None:
+        self.state = state
+        self.since = now
+
+    def lock(self, reason: str, now: datetime) -> None:
+        if not self.locked:
+            self.fault, self.fault_at = reason, now
+            self._go(PhaseState.FAULT_LOCKOUT, now)
+
+    def can_request(self, now: datetime, snap: Snapshot, settings: Settings) -> bool:
+        """Preconditions that keep an unverifiable switch from even starting."""
+        if self.state is not PhaseState.IDLE:
+            return False
+        if self.last_switch and (
+            (now - self.last_switch).total_seconds() < settings.phase_min_interval_s
+        ):
+            return False
+        return (
+            feedback_phases(snap) is not None
+            and flag(snap.interlock_ok) is not None
+            and number(snap.power_w, now, settings.max_measurement_age_s) is not None
+        )
+
+    def request(self, target: int, now: datetime) -> None:
+        self.target = target
+        self._go(PhaseState.STOP_REQUESTED, now)
+
+    def restore_after_restart(self, now: datetime) -> None:
+        if self.busy:
+            self.lock("restart_during_switch", now)
+
+    def acknowledge(self, snap: Snapshot, now: datetime) -> str | None:
+        """Leave the lockout after inspection. Returns a refusal code or None."""
+        if not self.locked:
+            return "no_fault"
+        if snap.contactor_feedback.configured:
+            position = feedback_phases(snap)
+            if position is None:
+                return "feedback_missing"
+            if not voltages_plausible(snap, position):
+                return "voltage_implausible"
+            self.position = position
+        self.fault = self.fault_at = self.target = self.mismatch_since = None
+        self.last_switch = now
+        self._go(PhaseState.IDLE, now)
+        return None
+
+    def supervise(self, now: datetime, snap: Snapshot, settings: Settings) -> None:
+        """Detect contactor movement or loss of feedback outside a switch."""
+        if self.state is not PhaseState.IDLE:
+            return
+        position = feedback_phases(snap)
+        if self.position is None:
+            self.position = position
+            return
+        if position == self.position and voltages_plausible(snap, position):
+            self.mismatch_since = None
+            return
+        self.mismatch_since = self.mismatch_since or now
+        elapsed = (now - self.mismatch_since).total_seconds()
+        if elapsed >= settings.phase_settle_s:
+            self.lock(
+                "feedback_lost" if position is None else "contactor_unexpected", now
+            )
+
+    def step(self, now: datetime, snap: Snapshot, settings: Settings) -> int | None:
+        """Advance one cycle. Returns the contactor target when it must switch."""
+        if not self.busy or self.since is None or self.target is None:
+            return None
+        elapsed = (now - self.since).total_seconds()
+        timeout = elapsed > settings.phase_timeout_s
+        stopped = is_stopped(snap, now, settings.max_measurement_age_s)
+
+        if self.state is PhaseState.STOP_REQUESTED:
+            self._go(PhaseState.WAIT_STOP, now)
+        elif self.state is PhaseState.WAIT_STOP:
+            if stopped:
+                self._go(PhaseState.VERIFY_HARDWARE_SAFE, now)
+            elif timeout:
+                self.lock("stop_timeout", now)
+        elif self.state is PhaseState.VERIFY_HARDWARE_SAFE:
+            if not stopped:
+                self.lock("current_after_stop", now)
+            elif feedback_phases(snap) is None:
+                self.lock("feedback_missing", now)
+            elif flag(snap.interlock_ok) is True:
+                self._go(PhaseState.SWITCH_CONTACTOR, now)
+                return self.target
+            elif timeout:
+                self.lock("interlock_missing", now)
+        elif self.state in (PhaseState.SWITCH_CONTACTOR, PhaseState.VERIFY_CONTACTOR):
+            if not stopped or flag(snap.interlock_ok) is not True:
+                self.lock("unsafe_during_switch", now)
+            elif feedback_phases(snap) == self.target and voltages_plausible(
+                snap, self.target
+            ):
+                self._go(PhaseState.SETTLE, now)
+            elif timeout:
+                wrong = feedback_phases(snap) != self.target
+                self.lock("contactor_stuck" if wrong else "voltage_implausible", now)
+            elif self.state is PhaseState.SWITCH_CONTACTOR:
+                # keep `since`: the timeout covers switching and verification
+                self.state = PhaseState.VERIFY_CONTACTOR
+        elif self.state is PhaseState.SETTLE:
+            if (
+                not stopped
+                or feedback_phases(snap) != self.target
+                or not voltages_plausible(snap, self.target)
+            ):
+                self.lock("unstable_after_switch", now)
+            elif elapsed >= settings.phase_settle_s:
+                self._go(PhaseState.RESUME, now)
+        elif self.state is PhaseState.RESUME:
+            self.position, self.last_switch = self.target, now
+            self.target = None
+            self._go(PhaseState.IDLE, now)
+        return None
+
+    def load(self, data: dict[str, Any]) -> None:
+        for key in ("since", "last_switch", "fault_at"):
+            raw = data.get(key)
+            setattr(self, key, datetime.fromisoformat(raw) if raw else None)
+        self.state = PhaseState(data.get("state", "idle"))
+        self.target = data.get("target")
+        self.position = data.get("position")
+        self.fault = data.get("fault")

@@ -1,0 +1,28 @@
+title: Smart Charging
+views:
+  - title: Laden
+    path: laden
+    icon: mdi:ev-station
+    cards:
+      - type: custom:ha-smart-charging-card
+      - type: entities
+        title: Virtuelle Anlage (keine echten Geräte)
+        entities:
+          - input_boolean.mock_plugged
+          - input_number.mock_pv
+          - input_number.mock_house
+          - input_number.mock_soc
+          - sensor.mock_netzleistung
+          - sensor.mock_wallbox_leistung
+          - sensor.mock_wallbox_status
+          - input_boolean.mock_enable
+          - input_number.mock_current
+          - input_boolean.mock_contactor
+          - binary_sensor.mock_schuetz_rueckmeldung
+          - input_boolean.mock_interlock
+  - title: Test Lab
+    path: testlab
+    icon: mdi:flask
+    panel: true
+    cards:
+      - type: custom:ha-smart-charging-test-lab-card

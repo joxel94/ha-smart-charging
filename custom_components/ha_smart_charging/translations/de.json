@@ -1,0 +1,722 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Diese Wallbox ist bereits eingerichtet."
+    },
+    "error": {
+      "grid_required": "Netzleistung oder Bezug und Einspeisung angeben.",
+      "device_required": "Shelly-Gerät auswählen.",
+      "not_topac": "Auf diesem Gerät fehlen die Entitäten der TopAC-Wallbox. Prüfe die Shelly-Integration oder nutze den allgemeinen Adapter."
+    },
+    "step": {
+      "user": {
+        "title": "Ladepunkt",
+        "description": "Die Integration startet im Beobachtungsmodus und sendet erst nach dokumentierter Inbetriebnahme Befehle.",
+        "data": {
+          "name": "Name",
+          "adapter": "Wallboxadapter",
+          "device_id": "Shelly-Gerät (nur TopAC)"
+        }
+      },
+      "charger": {
+        "title": "Wallbox zuordnen",
+        "description": "Eine geänderte Zuordnung hebt die Inbetriebnahme auf, bis sie erneut dokumentiert ist.",
+        "data": {
+          "charger_enable": "Ladefreigabe (Schalter)",
+          "charger_current": "Sollstrom",
+          "charger_state": "Ladezustand",
+          "charger_power": "Ladeleistung",
+          "vehicle_connected": "Fahrzeug verbunden (optional)",
+          "session_energy": "Session-Energie",
+          "voltage_l1": "Spannung L1",
+          "voltage_l2": "Spannung L2",
+          "voltage_l3": "Spannung L3",
+          "current_l1": "Strom L1",
+          "current_l2": "Strom L2",
+          "current_l3": "Strom L3"
+        }
+      },
+      "grid": {
+        "title": "Netz und PV zuordnen",
+        "description": "Entweder eine vorzeichenbehaftete Netzleistung oder Bezug und Einspeisung getrennt.",
+        "data": {
+          "grid_power": "Netzleistung (Bezug +, Einspeisung −)",
+          "grid_invert": "Vorzeichen umkehren",
+          "grid_import": "Netzbezug (falls getrennt)",
+          "grid_export": "Einspeisung (falls getrennt)",
+          "pv_power": "PV-Leistung (jede Quelle nur einmal)",
+          "house_power": "Hausverbrauch ohne Wallbox"
+        }
+      },
+      "forecast": {
+        "title": "Prognosen",
+        "description": "Optional. Ohne Prognose plant die Integration vorsichtig ohne PV.",
+        "data": {
+          "forecast_solar": "Forecast.Solar-Anlagen",
+          "pv_entity": "Weitere PV-Prognose (Sensor mit Zeitreihe)",
+          "pv_unit": "Einheit PV-Prognose",
+          "load_entity": "Verbrauchsprognose (z. B. HA Power Predictor)",
+          "load_unit": "Einheit Verbrauchsprognose",
+          "load_includes_ev": "Verbrauchsprognose enthält das Autoladen (dann nicht nutzbar)"
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "grid_required": "Netzleistung oder Bezug und Einspeisung angeben.",
+      "device_required": "Shelly-Gerät auswählen.",
+      "not_topac": "Auf diesem Gerät fehlen die Entitäten der TopAC-Wallbox. Prüfe die Shelly-Integration oder nutze den allgemeinen Adapter."
+    },
+    "step": {
+      "init": {
+        "title": "Zuordnung ändern",
+        "menu_options": {
+          "charger": "Wallbox",
+          "grid": "Netz und PV",
+          "contactor": "Externes Schütz",
+          "forecast": "Prognosen"
+        }
+      },
+      "charger": {
+        "title": "Wallbox zuordnen",
+        "description": "Eine geänderte Zuordnung hebt die Inbetriebnahme auf, bis sie erneut dokumentiert ist.",
+        "data": {
+          "charger_enable": "Ladefreigabe (Schalter)",
+          "charger_current": "Sollstrom",
+          "charger_state": "Ladezustand",
+          "charger_power": "Ladeleistung",
+          "vehicle_connected": "Fahrzeug verbunden (optional)",
+          "session_energy": "Session-Energie",
+          "voltage_l1": "Spannung L1",
+          "voltage_l2": "Spannung L2",
+          "voltage_l3": "Spannung L3",
+          "current_l1": "Strom L1",
+          "current_l2": "Strom L2",
+          "current_l3": "Strom L3"
+        }
+      },
+      "grid": {
+        "title": "Netz und PV zuordnen",
+        "description": "Entweder eine vorzeichenbehaftete Netzleistung oder Bezug und Einspeisung getrennt.",
+        "data": {
+          "grid_power": "Netzleistung (Bezug +, Einspeisung −)",
+          "grid_invert": "Vorzeichen umkehren",
+          "grid_import": "Netzbezug (falls getrennt)",
+          "grid_export": "Einspeisung (falls getrennt)",
+          "pv_power": "PV-Leistung (jede Quelle nur einmal)",
+          "house_power": "Hausverbrauch ohne Wallbox"
+        }
+      },
+      "forecast": {
+        "title": "Prognosen",
+        "description": "Optional. Ohne Prognose plant die Integration vorsichtig ohne PV.",
+        "data": {
+          "forecast_solar": "Forecast.Solar-Anlagen",
+          "pv_entity": "Weitere PV-Prognose (Sensor mit Zeitreihe)",
+          "pv_unit": "Einheit PV-Prognose",
+          "load_entity": "Verbrauchsprognose (z. B. HA Power Predictor)",
+          "load_unit": "Einheit Verbrauchsprognose",
+          "load_includes_ev": "Verbrauchsprognose enthält das Autoladen (dann nicht nutzbar)"
+        }
+      },
+      "contactor": {
+        "title": "Externes Schütz L2/L3",
+        "description": "Rückmeldung und Freigabe müssen eigene Signale sein, nicht der Schalter selbst.",
+        "data": {
+          "contactor_switch": "Shelly-Schaltausgang des Schützes L2/L3",
+          "contactor_feedback": "Schützstellung (Hilfskontakt, an = 3-phasig)",
+          "contactor_interlock": "Unabhängige elektrische Freigabe"
+        }
+      }
+    }
+  },
+  "selector": {
+    "adapter": {
+      "options": {
+        "shelly_topac": "Shelly TopAC",
+        "generic": "Allgemeine Entitäten"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "off": "Aus",
+          "safety_lockout": "Sicherheitssperre",
+          "charger_unavailable": "Wallbox nicht erreichbar",
+          "charger_fault": "Wallbox-Fehler",
+          "no_vehicle": "Kein Fahrzeug",
+          "current_range_invalid": "Kein zulässiger Strom",
+          "guest_target_reached": "Gast-Ziel erreicht",
+          "guest_limit_reached": "Gast-Limit erreicht",
+          "guest_time_over": "Gast-Zeit abgelaufen",
+          "limit_reached": "Ladelimit erreicht",
+          "override": "Dauerhaft laden",
+          "fast": "Schnell laden",
+          "plan_grid": "Ladeplan: Netzladen",
+          "plan_grid_max": "Ladeplan: Netzladen maximal",
+          "pv_charging": "PV-Überschussladen",
+          "pv_bridge": "PV mit Netzanteil",
+          "pv_hold": "PV-Haltezeit",
+          "pv_wait_start": "Überschuss stabilisiert sich",
+          "pv_insufficient": "Zu wenig Überschuss",
+          "grid_data_missing": "Netzmesswert fehlt",
+          "grid_limit": "Netzanschlussgrenze",
+          "phase_switching": "Phasenumschaltung"
+        }
+      },
+      "target_current": {
+        "name": "Sollstrom"
+      },
+      "target_power": {
+        "name": "Sollleistung"
+      },
+      "surplus": {
+        "name": "PV-Überschuss"
+      },
+      "effective_pv_share": {
+        "name": "Wirksamer PV-Anteil"
+      },
+      "active_phases": {
+        "name": "Aktive Phasen"
+      },
+      "session_energy": {
+        "name": "Session-Energie"
+      },
+      "session_duration": {
+        "name": "Ladedauer"
+      },
+      "plan_status": {
+        "name": "Planstatus",
+        "state": {
+          "on_track": "Im Plan",
+          "at_risk": "Gefährdet",
+          "unreachable": "Nicht erreichbar",
+          "reached": "Erreicht",
+          "no_soc": "Ladestand fehlt",
+          "no_energy_meter": "Energiemessung fehlt",
+          "none": "Kein Plan"
+        }
+      },
+      "plan_finish": {
+        "name": "Voraussichtlich fertig"
+      },
+      "grid_start": {
+        "name": "Geplanter Netzstart"
+      },
+      "last_command": {
+        "name": "Letzter Befehl"
+      }
+    },
+    "binary_sensor": {
+      "charging": {
+        "name": "Lädt"
+      },
+      "vehicle_connected": {
+        "name": "Fahrzeug verbunden"
+      },
+      "problem": {
+        "name": "Problem"
+      },
+      "control_released": {
+        "name": "Steuerung freigegeben"
+      }
+    },
+    "number": {
+      "pv_share_pct": {
+        "name": "Mindest-PV-Anteil"
+      },
+      "grid_reserve_w": {
+        "name": "Netzreserve"
+      },
+      "min_current_a": {
+        "name": "Minimalstrom"
+      },
+      "max_current_a": {
+        "name": "Maximalstrom"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Betriebsart",
+        "state": {
+          "off": "Aus",
+          "smart": "Smart",
+          "fast": "Schnell"
+        }
+      },
+      "phase_mode": {
+        "name": "Phasenwahl",
+        "state": {
+          "auto": "Automatisch",
+          "1": "Fest 1-phasig",
+          "3": "Fest 3-phasig"
+        }
+      },
+      "vehicle": {
+        "name": "Fahrzeug",
+        "state": {
+          "guest": "Gast"
+        }
+      }
+    },
+    "switch": {
+      "auto_pv_share": {
+        "name": "Automatischer PV-Anteil"
+      },
+      "control_active": {
+        "name": "Wallbox steuern"
+      }
+    },
+    "button": {
+      "cancel_override": {
+        "name": "Dauerladen beenden"
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_charge_point": {
+      "message": "Unbekannter Ladepunkt. Bei mehreren Ladepunkten config_entry_id angeben."
+    },
+    "unknown_vehicle": {
+      "message": "Unbekanntes Fahrzeug."
+    },
+    "unknown_plan": {
+      "message": "Unbekannter Ladeplan."
+    },
+    "unknown_guest": {
+      "message": "Unbekanntes Gastprofil."
+    },
+    "plan_needs_date": {
+      "message": "Datum oder Wochentage angeben."
+    },
+    "deadline_in_past": {
+      "message": "Die Abfahrt liegt in der Vergangenheit."
+    },
+    "end_time_in_past": {
+      "message": "Die Endzeit liegt in der Vergangenheit."
+    },
+    "override_needs_limit": {
+      "message": "Endzeit oder Energielimit angeben."
+    },
+    "mode_off": {
+      "message": "Im Modus Aus ist kein Dauerladen möglich."
+    },
+    "commissioning_missing": {
+      "message": "Erst die Inbetriebnahme dokumentieren."
+    },
+    "adapter_not_verified": {
+      "message": "Der Wallboxadapter ist nicht verifiziert."
+    },
+    "phase_hardware_missing": {
+      "message": "Schützschalter, Rückmeldung oder Verriegelung fehlen."
+    },
+    "no_fault": {
+      "message": "Es liegt keine Sperre vor."
+    },
+    "feedback_missing": {
+      "message": "Keine gültige Schützrückmeldung."
+    },
+    "voltage_implausible": {
+      "message": "Die Phasenspannungen passen nicht zur Schützstellung."
+    },
+    "invalid_setting": {
+      "message": "Ungültige Einstellung {field}: {code}"
+    }
+  },
+  "services": {
+    "set_mode": {
+      "name": "Betriebsart setzen",
+      "description": "Betriebsart setzen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "mode": {
+          "name": "Betriebsart",
+          "description": "Betriebsart."
+        }
+      }
+    },
+    "select_vehicle": {
+      "name": "Fahrzeug wählen",
+      "description": "Fahrzeug wählen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "vehicle_id": {
+          "name": "Fahrzeug-ID",
+          "description": "Fahrzeug-ID."
+        }
+      }
+    },
+    "start_guest": {
+      "name": "Gast laden",
+      "description": "Gast laden.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "end_time": {
+          "name": "Endzeit",
+          "description": "Endzeit."
+        },
+        "limit_kwh": {
+          "name": "Energielimit (kWh)",
+          "description": "Energielimit (kWh)."
+        },
+        "limit_minutes": {
+          "name": "Zeitlimit (min)",
+          "description": "Zeitlimit (min)."
+        },
+        "max_current_a": {
+          "name": "Maximalstrom (A)",
+          "description": "Maximalstrom (A)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name."
+        },
+        "phases": {
+          "name": "Phasen",
+          "description": "Phasen."
+        },
+        "profile_id": {
+          "name": "Gastprofil-ID",
+          "description": "Gastprofil-ID."
+        },
+        "save_profile": {
+          "name": "Profil speichern",
+          "description": "Profil speichern."
+        },
+        "target_kwh": {
+          "name": "Energieziel (kWh)",
+          "description": "Energieziel (kWh)."
+        }
+      }
+    },
+    "end_guest": {
+      "name": "Gast beenden",
+      "description": "Gast beenden.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        }
+      }
+    },
+    "delete_guest_profile": {
+      "name": "Gastprofil löschen",
+      "description": "Gastprofil löschen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "profile_id": {
+          "name": "Gastprofil-ID",
+          "description": "Gastprofil-ID."
+        }
+      }
+    },
+    "start_override": {
+      "name": "Dauerhaft laden",
+      "description": "Dauerhaft laden.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "limit_kwh": {
+          "name": "Energielimit (kWh)",
+          "description": "Energielimit (kWh)."
+        },
+        "until": {
+          "name": "Bis",
+          "description": "Bis."
+        }
+      }
+    },
+    "cancel_override": {
+      "name": "Dauerladen beenden",
+      "description": "Dauerladen beenden.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        }
+      }
+    },
+    "save_plan": {
+      "name": "Ladeplan speichern",
+      "description": "Ladeplan speichern.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Datum."
+        },
+        "enabled": {
+          "name": "Aktiv",
+          "description": "Aktiv."
+        },
+        "id": {
+          "name": "ID (leer = neu)",
+          "description": "ID (leer = neu)."
+        },
+        "target_soc": {
+          "name": "Ziel-SOC (%)",
+          "description": "Ziel-SOC (%)."
+        },
+        "time": {
+          "name": "Abfahrt",
+          "description": "Abfahrt."
+        },
+        "vehicle_id": {
+          "name": "Fahrzeug-ID",
+          "description": "Fahrzeug-ID."
+        },
+        "weekdays": {
+          "name": "Wochentage (0 = Montag)",
+          "description": "Wochentage (0 = Montag)."
+        }
+      }
+    },
+    "delete_plan": {
+      "name": "Ladeplan löschen",
+      "description": "Ladeplan löschen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "id": {
+          "name": "ID (leer = neu)",
+          "description": "ID (leer = neu)."
+        }
+      }
+    },
+    "save_vehicle": {
+      "name": "Fahrzeug speichern",
+      "description": "Fahrzeug speichern.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "capacity_kwh": {
+          "name": "Batterie (kWh)",
+          "description": "Batterie (kWh)."
+        },
+        "default_target_soc": {
+          "name": "Standardziel (%)",
+          "description": "Standardziel (%)."
+        },
+        "efficiency": {
+          "name": "Ladeeffizienz (0,5–1)",
+          "description": "Ladeeffizienz (0,5–1)."
+        },
+        "icon": {
+          "name": "Symbol",
+          "description": "Symbol."
+        },
+        "id": {
+          "name": "ID (leer = neu)",
+          "description": "ID (leer = neu)."
+        },
+        "limit_entity": {
+          "name": "Ladelimit-Sensor",
+          "description": "Ladelimit-Sensor."
+        },
+        "limit_soc": {
+          "name": "Ladelimit (%)",
+          "description": "Ladelimit (%)."
+        },
+        "max_current_a": {
+          "name": "Maximalstrom (A)",
+          "description": "Maximalstrom (A)."
+        },
+        "max_power_w": {
+          "name": "Maximale Leistung (W)",
+          "description": "Maximale Leistung (W)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name."
+        },
+        "phases": {
+          "name": "Phasen",
+          "description": "Phasen."
+        },
+        "range_entity": {
+          "name": "Reichweiten-Sensor",
+          "description": "Reichweiten-Sensor."
+        },
+        "soc_entity": {
+          "name": "SOC-Sensor",
+          "description": "SOC-Sensor."
+        }
+      }
+    },
+    "delete_vehicle": {
+      "name": "Fahrzeug löschen",
+      "description": "Fahrzeug löschen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "vehicle_id": {
+          "name": "Fahrzeug-ID",
+          "description": "Fahrzeug-ID."
+        }
+      }
+    },
+    "update_settings": {
+      "name": "Einstellungen ändern",
+      "description": "Einstellungen ändern.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "settings": {
+          "name": "Einstellungen",
+          "description": "Einstellungen."
+        }
+      }
+    },
+    "acknowledge_fault": {
+      "name": "Sperre quittieren",
+      "description": "Sperre quittieren.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "inspected": {
+          "name": "Anlage geprüft",
+          "description": "Anlage geprüft."
+        }
+      }
+    },
+    "set_control": {
+      "name": "Steuerung ein/aus",
+      "description": "Steuerung ein/aus.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "active": {
+          "name": "Aktiv",
+          "description": "Aktiv."
+        }
+      }
+    },
+    "confirm_control_commissioning": {
+      "name": "Inbetriebnahme dokumentieren",
+      "description": "Inbetriebnahme dokumentieren.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Datum."
+        },
+        "limits_checked": {
+          "name": "Stromgrenzen geprüft",
+          "description": "Stromgrenzen geprüft."
+        },
+        "person": {
+          "name": "Geprüft von",
+          "description": "Geprüft von."
+        },
+        "readback_checked": {
+          "name": "Rückmeldung geprüft",
+          "description": "Rückmeldung geprüft."
+        },
+        "reference": {
+          "name": "Protokoll / Nachweis",
+          "description": "Protokoll / Nachweis."
+        },
+        "stop_checked": {
+          "name": "Stopp geprüft",
+          "description": "Stopp geprüft."
+        }
+      }
+    },
+    "confirm_phase_commissioning": {
+      "name": "Abnahme Phasenumschaltung dokumentieren",
+      "description": "Abnahme Phasenumschaltung dokumentieren.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "contactor_type": {
+          "name": "Schütztyp",
+          "description": "Schütztyp."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Datum."
+        },
+        "feedback_checked": {
+          "name": "Rückmeldung geprüft",
+          "description": "Rückmeldung geprüft."
+        },
+        "interlock_checked": {
+          "name": "Verriegelung geprüft",
+          "description": "Verriegelung geprüft."
+        },
+        "interlock_description": {
+          "name": "Elektrische Verriegelung",
+          "description": "Elektrische Verriegelung."
+        },
+        "manufacturer_approval": {
+          "name": "Herstellerfreigabe",
+          "description": "Herstellerfreigabe."
+        },
+        "neutral_not_switched": {
+          "name": "N/PE werden nicht geschaltet",
+          "description": "N/PE werden nicht geschaltet."
+        },
+        "person": {
+          "name": "Geprüft von",
+          "description": "Geprüft von."
+        },
+        "reference": {
+          "name": "Protokoll / Nachweis",
+          "description": "Protokoll / Nachweis."
+        }
+      }
+    },
+    "revoke_commissioning": {
+      "name": "Freigabe widerrufen",
+      "description": "Freigabe widerrufen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "scope": {
+          "name": "Umfang",
+          "description": "Umfang."
+        }
+      }
+    }
+  }
+}

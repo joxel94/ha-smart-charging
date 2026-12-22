@@ -1,0 +1,15 @@
+{
+  "domain": "ha_smart_charging_test_lab",
+  "name": "HA Smart Charging Test Lab",
+  "after_dependencies": ["ha_smart_charging"],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "websocket_api"],
+  "documentation": "https://github.com/OWNER/ha-smart-charging",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/OWNER/ha-smart-charging/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "2.0.0"
+}

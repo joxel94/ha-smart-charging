@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+docker/config/*
+!docker/config/configuration.yaml
+!docker/config/mock_wallbox.yaml
+!docker/config/ui-lovelace.yaml
+tests/ui/output/

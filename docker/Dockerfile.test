@@ -1,0 +1,8 @@
+# Test image: exactly the Home Assistant version of the test instance plus test tools.
+# pytest-homeassistant-custom-component is not used, no release matches 2026.12 yet;
+# tests/integration boots the real Home Assistant core instead.
+FROM ghcr.io/home-assistant/home-assistant:2026.12.3
+RUN pip install --no-cache-dir pytest pytest-asyncio pytest-xdist ruff mypy
+WORKDIR /work
+ENTRYPOINT []
+CMD ["pytest", "-q"]

@@ -1,0 +1,15 @@
+# Isolated Home Assistant for testing. Only virtual devices, reachable only locally.
+name: ha-smart-charging
+services:
+  homeassistant:
+    container_name: ha-smart-charging-test
+    image: ghcr.io/home-assistant/home-assistant:2026.12.3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8123:8123"
+    environment:
+      TZ: Europe/Berlin
+    volumes:
+      - ./docker/config:/config
+      - ./custom_components/ha_smart_charging:/config/custom_components/ha_smart_charging:ro
+      - ./custom_components/ha_smart_charging_test_lab:/config/custom_components/ha_smart_charging_test_lab:ro

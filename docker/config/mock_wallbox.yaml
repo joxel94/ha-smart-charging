@@ -1,0 +1,103 @@
+# Virtual wallbox, house and vehicle made of helpers. Nothing here is real.
+input_boolean:
+  mock_enable: {name: Mock Ladefreigabe, icon: mdi:ev-plug-type2}
+  mock_plugged: {name: Mock Fahrzeug eingesteckt, icon: mdi:power-plug}
+  mock_contactor: {name: Mock Schuetz Schaltausgang}
+  mock_interlock: {name: Mock elektrische Freigabe}
+
+input_number:
+  mock_current: {name: Mock Sollstrom, min: 6, max: 16, step: 1, unit_of_measurement: A}
+  mock_pv: {name: Mock PV-Leistung, min: 0, max: 15000, step: 100, unit_of_measurement: W}
+  mock_house: {name: Mock Hausverbrauch, min: 0, max: 10000, step: 50, unit_of_measurement: W}
+  mock_soc: {name: Mock Ladestand, min: 0, max: 100, step: 0.01, unit_of_measurement: "%", mode: box}
+  mock_session: {name: Mock Session-Energie, min: 0, max: 500, step: 0.0001, unit_of_measurement: kWh, mode: box}
+
+template:
+  - binary_sensor:
+      - name: Mock Schuetz Rueckmeldung
+        unique_id: mock_feedback
+        state: "{{ is_state('input_boolean.mock_contactor', 'on') }}"
+        delay_on: {seconds: 1}
+        delay_off: {seconds: 1}
+  - triggers:
+      - trigger: time_pattern
+        seconds: "/5"
+      - trigger: state
+        entity_id: [input_boolean.mock_enable, input_boolean.mock_plugged, input_number.mock_current,
+                    input_number.mock_pv, input_number.mock_house, binary_sensor.mock_schuetz_rueckmeldung]
+      - trigger: homeassistant
+        event: start
+    variables:
+      phases: "{{ 3 if is_state('binary_sensor.mock_schuetz_rueckmeldung', 'on') else 1 }}"
+      amps: >-
+        {{ states('input_number.mock_current') | float(0)
+           if is_state('input_boolean.mock_enable', 'on') and is_state('input_boolean.mock_plugged', 'on')
+              and states('input_number.mock_soc') | float(0) < 100 else 0 }}
+      power: "{{ amps * 230 * phases }}"
+      # changes every run, so unchanged values are reported again as fresh
+      beat: "{{ now().isoformat() }}"
+    sensor:
+      - {name: Mock Wallbox Leistung, unique_id: mock_power, unit_of_measurement: W, device_class: power, state_class: measurement, state: "{{ power }}", attributes: {beat: "{{ beat }}"}}
+      - {name: Mock Netzleistung, unique_id: mock_grid, unit_of_measurement: W, device_class: power, state_class: measurement, attributes: {beat: "{{ beat }}"}, state: "{{ states('input_number.mock_house') | float(0) + power - states('input_number.mock_pv') | float(0) }}"}
+      - {name: Mock Wallbox Status, unique_id: mock_state, state: "{{ 'charger_free' if is_state('input_boolean.mock_plugged', 'off') else 'charger_charging' if power > 0 else 'charger_insert' }}"}
+      - {name: Mock Strom L1, unique_id: mock_i1, unit_of_measurement: A, device_class: current, state: "{{ amps }}", attributes: {beat: "{{ beat }}"}}
+      - {name: Mock Strom L2, unique_id: mock_i2, unit_of_measurement: A, device_class: current, state: "{{ amps if phases == 3 else 0 }}", attributes: {beat: "{{ beat }}"}}
+      - {name: Mock Strom L3, unique_id: mock_i3, unit_of_measurement: A, device_class: current, state: "{{ amps if phases == 3 else 0 }}", attributes: {beat: "{{ beat }}"}}
+      - {name: Mock Spannung L1, unique_id: mock_u1, unit_of_measurement: V, device_class: voltage, state: "230"}
+      - {name: Mock Spannung L2, unique_id: mock_u2, unit_of_measurement: V, device_class: voltage, state: "{{ 230 if phases == 3 else 0 }}"}
+      - {name: Mock Spannung L3, unique_id: mock_u3, unit_of_measurement: V, device_class: voltage, state: "{{ 230 if phases == 3 else 0 }}"}
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: homeassistant
+        event: start
+    sensor:
+      - name: Mock PV-Prognose
+        unique_id: mock_pv_forecast
+        unit_of_measurement: W
+        state: "{{ now().hour }}"
+        attributes:
+          forecast: >-
+            {% set curve = [0,0,0,0,0,0,0,300,1500,3500,5500,7000,7600,7200,5600,3300,1200,200,0,0,0,0,0,0] %}
+            {% set ns = namespace(items=[]) %}
+            {% set base = now().replace(minute=0, second=0, microsecond=0) %}
+            {% for h in range(48) %}
+              {% set t = base + timedelta(hours=h) %}
+              {% set ns.items = ns.items + [{'start': t.isoformat(), 'value': curve[t.hour]}] %}
+            {% endfor %}
+            {{ ns.items }}
+      - name: Mock Verbrauchsprognose
+        unique_id: mock_load_forecast
+        unit_of_measurement: W
+        state: "{{ now().hour }}"
+        attributes:
+          forecast: >-
+            {% set curve = [220,210,200,200,210,250,450,600,450,380,350,500,700,450,360,350,420,650,800,700,550,450,350,260] %}
+            {% set ns = namespace(items=[]) %}
+            {% set base = now().replace(minute=0, second=0, microsecond=0) %}
+            {% for h in range(48) %}
+              {% set t = base + timedelta(hours=h) %}
+              {% set ns.items = ns.items + [{'start': t.isoformat(), 'value': curve[t.hour]}] %}
+            {% endfor %}
+            {{ ns.items }}
+
+automation:
+  - id: mock_energy
+    alias: Mock Energie und Ladestand
+    triggers: [{trigger: time_pattern, seconds: "/10"}]
+    actions:
+      - variables: {kwh: "{{ states('sensor.mock_wallbox_leistung') | float(0) * 10 / 3600000 }}"}
+      - condition: template
+        value_template: "{{ kwh > 0 }}"
+      - action: input_number.set_value
+        target: {entity_id: input_number.mock_session}
+        data: {value: "{{ states('input_number.mock_session') | float(0) + kwh }}"}
+      - action: input_number.set_value
+        target: {entity_id: input_number.mock_soc}
+        data: {value: "{{ [100, states('input_number.mock_soc') | float(0) + kwh * 0.9 / 60 * 100] | min }}"}
+  - id: mock_unplug
+    alias: Mock Session zuruecksetzen
+    triggers: [{trigger: state, entity_id: input_boolean.mock_plugged, to: "off"}]
+    actions:
+      - {action: input_number.set_value, target: {entity_id: input_number.mock_session}, data: {value: 0}}
+      - {action: input_boolean.turn_off, target: {entity_id: input_boolean.mock_enable}}

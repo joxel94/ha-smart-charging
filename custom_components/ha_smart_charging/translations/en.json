@@ -1,0 +1,722 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This charger is already configured."
+    },
+    "error": {
+      "grid_required": "Specify grid power or import and export.",
+      "device_required": "Select a Shelly device.",
+      "not_topac": "This device lacks the TopAC entities. Check the Shelly integration or use the generic adapter."
+    },
+    "step": {
+      "user": {
+        "title": "Charge point",
+        "description": "The integration starts in observation mode and only sends commands after documented commissioning.",
+        "data": {
+          "name": "Name",
+          "adapter": "Charger adapter",
+          "device_id": "Shelly device (TopAC only)"
+        }
+      },
+      "charger": {
+        "title": "Map charger",
+        "description": "Changing the mapping voids the commissioning until it is documented again.",
+        "data": {
+          "charger_enable": "Charging enable (switch)",
+          "charger_current": "Current limit",
+          "charger_state": "Charger state",
+          "charger_power": "Charging power",
+          "vehicle_connected": "Vehicle connected (optional)",
+          "session_energy": "Session energy",
+          "voltage_l1": "Voltage L1",
+          "voltage_l2": "Voltage L2",
+          "voltage_l3": "Voltage L3",
+          "current_l1": "Current L1",
+          "current_l2": "Current L2",
+          "current_l3": "Current L3"
+        }
+      },
+      "grid": {
+        "title": "Map grid and PV",
+        "description": "Either one signed grid power or separate import and export.",
+        "data": {
+          "grid_power": "Grid power (import +, export −)",
+          "grid_invert": "Invert sign",
+          "grid_import": "Grid import (if separate)",
+          "grid_export": "Grid export (if separate)",
+          "pv_power": "PV power (each source once)",
+          "house_power": "House load without wallbox"
+        }
+      },
+      "forecast": {
+        "title": "Forecasts",
+        "description": "Optional. Without a forecast plans assume no PV.",
+        "data": {
+          "forecast_solar": "Forecast.Solar plants",
+          "pv_entity": "Other PV forecast (sensor with series)",
+          "pv_unit": "PV forecast unit",
+          "load_entity": "Load forecast (e.g. HA Power Predictor)",
+          "load_unit": "Load forecast unit",
+          "load_includes_ev": "Load forecast includes EV charging (not usable then)"
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "grid_required": "Specify grid power or import and export.",
+      "device_required": "Select a Shelly device.",
+      "not_topac": "This device lacks the TopAC entities. Check the Shelly integration or use the generic adapter."
+    },
+    "step": {
+      "init": {
+        "title": "Change mapping",
+        "menu_options": {
+          "charger": "Charger",
+          "grid": "Grid and PV",
+          "contactor": "External contactor",
+          "forecast": "Forecasts"
+        }
+      },
+      "charger": {
+        "title": "Map charger",
+        "description": "Changing the mapping voids the commissioning until it is documented again.",
+        "data": {
+          "charger_enable": "Charging enable (switch)",
+          "charger_current": "Current limit",
+          "charger_state": "Charger state",
+          "charger_power": "Charging power",
+          "vehicle_connected": "Vehicle connected (optional)",
+          "session_energy": "Session energy",
+          "voltage_l1": "Voltage L1",
+          "voltage_l2": "Voltage L2",
+          "voltage_l3": "Voltage L3",
+          "current_l1": "Current L1",
+          "current_l2": "Current L2",
+          "current_l3": "Current L3"
+        }
+      },
+      "grid": {
+        "title": "Map grid and PV",
+        "description": "Either one signed grid power or separate import and export.",
+        "data": {
+          "grid_power": "Grid power (import +, export −)",
+          "grid_invert": "Invert sign",
+          "grid_import": "Grid import (if separate)",
+          "grid_export": "Grid export (if separate)",
+          "pv_power": "PV power (each source once)",
+          "house_power": "House load without wallbox"
+        }
+      },
+      "forecast": {
+        "title": "Forecasts",
+        "description": "Optional. Without a forecast plans assume no PV.",
+        "data": {
+          "forecast_solar": "Forecast.Solar plants",
+          "pv_entity": "Other PV forecast (sensor with series)",
+          "pv_unit": "PV forecast unit",
+          "load_entity": "Load forecast (e.g. HA Power Predictor)",
+          "load_unit": "Load forecast unit",
+          "load_includes_ev": "Load forecast includes EV charging (not usable then)"
+        }
+      },
+      "contactor": {
+        "title": "External contactor L2/L3",
+        "description": "Feedback and interlock must be separate signals, not the switch itself.",
+        "data": {
+          "contactor_switch": "Shelly output of the L2/L3 contactor",
+          "contactor_feedback": "Contactor position (auxiliary contact, on = 3-phase)",
+          "contactor_interlock": "Independent electrical interlock"
+        }
+      }
+    }
+  },
+  "selector": {
+    "adapter": {
+      "options": {
+        "shelly_topac": "Shelly TopAC",
+        "generic": "Generic entities"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "off": "Off",
+          "safety_lockout": "Safety lockout",
+          "charger_unavailable": "Charger unavailable",
+          "charger_fault": "Charger fault",
+          "no_vehicle": "No vehicle",
+          "current_range_invalid": "No valid current",
+          "guest_target_reached": "Guest target reached",
+          "guest_limit_reached": "Guest limit reached",
+          "guest_time_over": "Guest time over",
+          "limit_reached": "Charge limit reached",
+          "override": "Continuous charging",
+          "fast": "Fast charging",
+          "plan_grid": "Plan: grid charging",
+          "plan_grid_max": "Plan: grid charging at maximum",
+          "pv_charging": "PV surplus charging",
+          "pv_bridge": "PV with grid share",
+          "pv_hold": "PV hold time",
+          "pv_wait_start": "Surplus settling",
+          "pv_insufficient": "Insufficient surplus",
+          "grid_data_missing": "Grid measurement missing",
+          "grid_limit": "Grid connection limit",
+          "phase_switching": "Phase switching"
+        }
+      },
+      "target_current": {
+        "name": "Target current"
+      },
+      "target_power": {
+        "name": "Target power"
+      },
+      "surplus": {
+        "name": "PV surplus"
+      },
+      "effective_pv_share": {
+        "name": "Effective PV share"
+      },
+      "active_phases": {
+        "name": "Active phases"
+      },
+      "session_energy": {
+        "name": "Session energy"
+      },
+      "session_duration": {
+        "name": "Charging duration"
+      },
+      "plan_status": {
+        "name": "Plan status",
+        "state": {
+          "on_track": "On track",
+          "at_risk": "At risk",
+          "unreachable": "Unreachable",
+          "reached": "Reached",
+          "no_soc": "No state of charge",
+          "no_energy_meter": "No energy meter",
+          "none": "No plan"
+        }
+      },
+      "plan_finish": {
+        "name": "Expected finish"
+      },
+      "grid_start": {
+        "name": "Planned grid start"
+      },
+      "last_command": {
+        "name": "Last command"
+      }
+    },
+    "binary_sensor": {
+      "charging": {
+        "name": "Charging"
+      },
+      "vehicle_connected": {
+        "name": "Vehicle connected"
+      },
+      "problem": {
+        "name": "Problem"
+      },
+      "control_released": {
+        "name": "Control released"
+      }
+    },
+    "number": {
+      "pv_share_pct": {
+        "name": "Minimum PV share"
+      },
+      "grid_reserve_w": {
+        "name": "Grid reserve"
+      },
+      "min_current_a": {
+        "name": "Minimum current"
+      },
+      "max_current_a": {
+        "name": "Maximum current"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "off": "Off",
+          "smart": "Smart",
+          "fast": "Fast"
+        }
+      },
+      "phase_mode": {
+        "name": "Phase mode",
+        "state": {
+          "auto": "Automatic",
+          "1": "Fixed 1-phase",
+          "3": "Fixed 3-phase"
+        }
+      },
+      "vehicle": {
+        "name": "Vehicle",
+        "state": {
+          "guest": "Guest"
+        }
+      }
+    },
+    "switch": {
+      "auto_pv_share": {
+        "name": "Automatic PV share"
+      },
+      "control_active": {
+        "name": "Control charger"
+      }
+    },
+    "button": {
+      "cancel_override": {
+        "name": "Cancel continuous charging"
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_charge_point": {
+      "message": "Unknown charge point. Specify config_entry_id with several charge points."
+    },
+    "unknown_vehicle": {
+      "message": "Unknown vehicle."
+    },
+    "unknown_plan": {
+      "message": "Unknown plan."
+    },
+    "unknown_guest": {
+      "message": "Unknown guest profile."
+    },
+    "plan_needs_date": {
+      "message": "Specify a date or weekdays."
+    },
+    "deadline_in_past": {
+      "message": "The departure is in the past."
+    },
+    "end_time_in_past": {
+      "message": "The end time is in the past."
+    },
+    "override_needs_limit": {
+      "message": "Specify an end time or energy limit."
+    },
+    "mode_off": {
+      "message": "Continuous charging is not possible in mode off."
+    },
+    "commissioning_missing": {
+      "message": "Document the commissioning first."
+    },
+    "adapter_not_verified": {
+      "message": "The charger adapter is not verified."
+    },
+    "phase_hardware_missing": {
+      "message": "Contactor switch, feedback or interlock missing."
+    },
+    "no_fault": {
+      "message": "There is no lockout."
+    },
+    "feedback_missing": {
+      "message": "No valid contactor feedback."
+    },
+    "voltage_implausible": {
+      "message": "Phase voltages do not match the contactor position."
+    },
+    "invalid_setting": {
+      "message": "Invalid setting {field}: {code}"
+    }
+  },
+  "services": {
+    "set_mode": {
+      "name": "Set mode",
+      "description": "Set mode.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Mode."
+        }
+      }
+    },
+    "select_vehicle": {
+      "name": "Select vehicle",
+      "description": "Select vehicle.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "vehicle_id": {
+          "name": "Vehicle id",
+          "description": "Vehicle id."
+        }
+      }
+    },
+    "start_guest": {
+      "name": "Start guest",
+      "description": "Start guest.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "end_time": {
+          "name": "End time",
+          "description": "End time."
+        },
+        "limit_kwh": {
+          "name": "Energy limit (kWh)",
+          "description": "Energy limit (kWh)."
+        },
+        "limit_minutes": {
+          "name": "Time limit (min)",
+          "description": "Time limit (min)."
+        },
+        "max_current_a": {
+          "name": "Maximum current (A)",
+          "description": "Maximum current (A)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name."
+        },
+        "phases": {
+          "name": "Phases",
+          "description": "Phases."
+        },
+        "profile_id": {
+          "name": "Guest profile id",
+          "description": "Guest profile id."
+        },
+        "save_profile": {
+          "name": "Save profile",
+          "description": "Save profile."
+        },
+        "target_kwh": {
+          "name": "Energy target (kWh)",
+          "description": "Energy target (kWh)."
+        }
+      }
+    },
+    "end_guest": {
+      "name": "End guest",
+      "description": "End guest.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        }
+      }
+    },
+    "delete_guest_profile": {
+      "name": "Delete guest profile",
+      "description": "Delete guest profile.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "profile_id": {
+          "name": "Guest profile id",
+          "description": "Guest profile id."
+        }
+      }
+    },
+    "start_override": {
+      "name": "Start continuous charging",
+      "description": "Start continuous charging.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "limit_kwh": {
+          "name": "Energy limit (kWh)",
+          "description": "Energy limit (kWh)."
+        },
+        "until": {
+          "name": "Until",
+          "description": "Until."
+        }
+      }
+    },
+    "cancel_override": {
+      "name": "Cancel continuous charging",
+      "description": "Cancel continuous charging.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        }
+      }
+    },
+    "save_plan": {
+      "name": "Save plan",
+      "description": "Save plan.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Date."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Enabled."
+        },
+        "id": {
+          "name": "Id (empty = new)",
+          "description": "Id (empty = new)."
+        },
+        "target_soc": {
+          "name": "Target SOC (%)",
+          "description": "Target SOC (%)."
+        },
+        "time": {
+          "name": "Departure",
+          "description": "Departure."
+        },
+        "vehicle_id": {
+          "name": "Vehicle id",
+          "description": "Vehicle id."
+        },
+        "weekdays": {
+          "name": "Weekdays (0 = Monday)",
+          "description": "Weekdays (0 = Monday)."
+        }
+      }
+    },
+    "delete_plan": {
+      "name": "Delete plan",
+      "description": "Delete plan.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "id": {
+          "name": "Id (empty = new)",
+          "description": "Id (empty = new)."
+        }
+      }
+    },
+    "save_vehicle": {
+      "name": "Save vehicle",
+      "description": "Save vehicle.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "capacity_kwh": {
+          "name": "Battery (kWh)",
+          "description": "Battery (kWh)."
+        },
+        "default_target_soc": {
+          "name": "Default target (%)",
+          "description": "Default target (%)."
+        },
+        "efficiency": {
+          "name": "Charging efficiency (0.5–1)",
+          "description": "Charging efficiency (0.5–1)."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "Icon."
+        },
+        "id": {
+          "name": "Id (empty = new)",
+          "description": "Id (empty = new)."
+        },
+        "limit_entity": {
+          "name": "Charge limit sensor",
+          "description": "Charge limit sensor."
+        },
+        "limit_soc": {
+          "name": "Charge limit (%)",
+          "description": "Charge limit (%)."
+        },
+        "max_current_a": {
+          "name": "Maximum current (A)",
+          "description": "Maximum current (A)."
+        },
+        "max_power_w": {
+          "name": "Maximum power (W)",
+          "description": "Maximum power (W)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name."
+        },
+        "phases": {
+          "name": "Phases",
+          "description": "Phases."
+        },
+        "range_entity": {
+          "name": "Range sensor",
+          "description": "Range sensor."
+        },
+        "soc_entity": {
+          "name": "SOC sensor",
+          "description": "SOC sensor."
+        }
+      }
+    },
+    "delete_vehicle": {
+      "name": "Delete vehicle",
+      "description": "Delete vehicle.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "vehicle_id": {
+          "name": "Vehicle id",
+          "description": "Vehicle id."
+        }
+      }
+    },
+    "update_settings": {
+      "name": "Update settings",
+      "description": "Update settings.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "settings": {
+          "name": "Settings",
+          "description": "Settings."
+        }
+      }
+    },
+    "acknowledge_fault": {
+      "name": "Acknowledge lockout",
+      "description": "Acknowledge lockout.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "inspected": {
+          "name": "Installation inspected",
+          "description": "Installation inspected."
+        }
+      }
+    },
+    "set_control": {
+      "name": "Set control",
+      "description": "Set control.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "active": {
+          "name": "Active",
+          "description": "Active."
+        }
+      }
+    },
+    "confirm_control_commissioning": {
+      "name": "Document commissioning",
+      "description": "Document commissioning.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Date."
+        },
+        "limits_checked": {
+          "name": "Current limits checked",
+          "description": "Current limits checked."
+        },
+        "person": {
+          "name": "Checked by",
+          "description": "Checked by."
+        },
+        "readback_checked": {
+          "name": "Read-back checked",
+          "description": "Read-back checked."
+        },
+        "reference": {
+          "name": "Record / evidence",
+          "description": "Record / evidence."
+        },
+        "stop_checked": {
+          "name": "Stop checked",
+          "description": "Stop checked."
+        }
+      }
+    },
+    "confirm_phase_commissioning": {
+      "name": "Document phase switching acceptance",
+      "description": "Document phase switching acceptance.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "contactor_type": {
+          "name": "Contactor type",
+          "description": "Contactor type."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Date."
+        },
+        "feedback_checked": {
+          "name": "Feedback checked",
+          "description": "Feedback checked."
+        },
+        "interlock_checked": {
+          "name": "Interlock checked",
+          "description": "Interlock checked."
+        },
+        "interlock_description": {
+          "name": "Electrical interlock",
+          "description": "Electrical interlock."
+        },
+        "manufacturer_approval": {
+          "name": "Manufacturer approval",
+          "description": "Manufacturer approval."
+        },
+        "neutral_not_switched": {
+          "name": "N/PE are not switched",
+          "description": "N/PE are not switched."
+        },
+        "person": {
+          "name": "Checked by",
+          "description": "Checked by."
+        },
+        "reference": {
+          "name": "Record / evidence",
+          "description": "Record / evidence."
+        }
+      }
+    },
+    "revoke_commissioning": {
+      "name": "Revoke commissioning",
+      "description": "Revoke commissioning.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "scope": {
+          "name": "Scope",
+          "description": "Scope."
+        }
+      }
+    }
+  }
+}

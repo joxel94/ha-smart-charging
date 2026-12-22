@@ -1,0 +1,1 @@
+{ "name": "hasc-ui-tests", "private": true, "type": "module", "scripts": { "test": "node ui.mjs" }, "dependencies": { "playwright-core": "1.66.1" } }

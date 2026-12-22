@@ -1,0 +1,275 @@
+"""Both integrations in a real Home Assistant core."""
+
+import json
+from datetime import timedelta
+
+import pytest
+import voluptuous as vol
+from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from custom_components.ha_smart_charging.adapters import shelly_topac
+from custom_components.ha_smart_charging.core.models import (
+    CommandRecord,
+    CommandType,
+)
+from custom_components.ha_smart_charging.storage import migrate_v1
+
+from .conftest import boot
+
+
+def device_calls(hass) -> list:
+    """Every write access to one of the mapped helper entities."""
+    calls = []
+
+    def listen(event) -> None:
+        if event.data["domain"] in ("input_boolean", "input_number", "switch", "number"):
+            calls.append((event.data["service"], event.data["service_data"]))
+
+    hass.bus.async_listen("call_service", listen)
+    return calls
+
+
+async def test_setup_entities_and_observation_mode(ha):
+    entry = await ha.setup_product()
+    hass, calls = ha.hass, device_calls(ha.hass)
+    registry = er.async_get(hass)
+    entities = er.async_entries_for_config_entry(registry, entry.entry_id)
+    assert len(entities) >= 25
+    for entity in entities:
+        assert hass.states.get(entity.entity_id) is not None, entity.entity_id
+    await ha.call("set_mode", mode="fast")
+    view = entry.runtime_data.data
+    assert view["decision"]["enable"] is True and view["release"]["control"] is False
+    assert {r["status"] for r in view["journal"]} == {"suppressed"}
+    assert not calls
+    json.dumps(view)
+
+
+async def test_control_needs_commissioning(ha):
+    entry = await ha.setup_product()
+    with pytest.raises(ServiceValidationError):
+        await ha.call("set_control", active=True)
+    with pytest.raises(vol.Invalid):
+        await ha.call("confirm_control_commissioning", person="X", reference="ab",
+                      date="2026-12-22", limits_checked=False, stop_checked=True,
+                      readback_checked=True)
+    await ha.commission()
+    calls = device_calls(ha.hass)
+    await ha.call("set_mode", mode="fast")
+    await entry.runtime_data.async_refresh()
+    assert ha.hass.states.get("input_boolean.enable").state == "on"
+    assert float(ha.hass.states.get("input_number.current").state) == 16
+    assert [c[0] for c in calls][:2] == ["set_value", "turn_on"]
+    await entry.runtime_data.async_refresh()
+    journal = entry.runtime_data.data["journal"]
+    assert {r["status"] for r in journal} == {"acknowledged"}
+    await ha.call("set_mode", mode="off")
+    assert ha.hass.states.get("input_boolean.enable").state == "off"
+
+
+async def test_changed_mapping_voids_release(ha):
+    entry = await ha.setup_product()
+    await ha.commission()
+    assert entry.runtime_data.release().control
+    flow = await ha.hass.config_entries.options.async_init(entry.entry_id)
+    flow = await ha.hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "charger"})
+    await ha.hass.config_entries.options.async_configure(flow["flow_id"], {
+        "charger_enable": "input_boolean.contactor",
+        "charger_current": "input_number.current",
+        "charger_state": "input_select.state", "charger_power": "sensor.wallbox"})
+    await ha.hass.async_block_till_done()
+    release = entry.runtime_data.release()
+    assert not release.control and release.control_reason == "device_changed"
+
+
+async def test_phase_release_needs_independent_signals(ha):
+    entry = await ha.setup_product()
+    evidence = {
+        "person": "Elektriker", "reference": "Mock", "date": "2026-12-22",
+        "manufacturer_approval": "Mock", "interlock_description": "Mock",
+        "contactor_type": "Mock", "interlock_checked": True, "feedback_checked": True,
+        "neutral_not_switched": True}
+    with pytest.raises(ServiceValidationError):
+        await ha.call("confirm_phase_commissioning", **evidence)
+
+    async def contactor(feedback: str) -> None:
+        options = ha.hass.config_entries.options
+        flow = await options.async_init(entry.entry_id)
+        flow = await options.async_configure(
+            flow["flow_id"], {"next_step_id": "contactor"})
+        await options.async_configure(flow["flow_id"], {
+            "contactor_switch": "input_boolean.contactor",
+            "contactor_feedback": feedback,
+            "contactor_interlock": "input_boolean.interlock"})
+        await ha.hass.async_block_till_done()
+
+    await contactor("input_boolean.contactor")
+    with pytest.raises(ServiceValidationError):
+        await ha.call("confirm_phase_commissioning", **evidence)
+    await contactor("input_boolean.feedback")
+    await ha.call("confirm_phase_commissioning", **evidence)
+    assert entry.runtime_data.release().phase
+
+
+async def test_sink_has_its_own_gate(ha):
+    entry = await ha.setup_product()
+    calls = device_calls(ha.hass)
+    record = CommandRecord(1, None, "x", None, "t", "fast", CommandType.ENABLE, None,
+                           None, 1, "x")
+    result = await entry.runtime_data.sink.send(record)
+    assert not result.ok and result.error == "not_released" and not calls
+
+
+async def test_split_grid_sensors(ha):
+    ha.power("imp", 0)
+    ha.power("exp", 5000)
+    entry = await ha.setup_product(grid_import="sensor.imp", grid_export="sensor.exp")
+    assert entry.runtime_data.data["measured"]["grid_w"]["value"] == -5000
+
+
+async def test_vehicles_plans_guest_and_restart(ha, folder):
+    entry = await ha.setup_product()
+    await ha.call("save_vehicle", name="Auto", capacity_kwh=60,
+                  soc_entity="input_number.soc")
+    await ha.call("save_vehicle", name="Zweitwagen")
+    first, second = (v["id"] for v in entry.runtime_data.data["vehicles"])
+    await ha.call("save_plan", vehicle_id=first, time="07:00", target_soc=80,
+                  weekdays=[0, 1, 2, 3, 4, 5, 6])
+    await ha.call("update_settings", settings={"pv_share_pct": 75})
+    await ha.call("set_mode", mode="smart")
+    view = entry.runtime_data.data
+    assert view["soc"] == 50 and view["decision"]["plan"]["need_kwh"] == 20
+    with pytest.raises(ServiceValidationError):
+        await ha.call("update_settings", settings={"min_current_a": 3})
+    await ha.call("select_vehicle", vehicle_id=second)
+    assert entry.runtime_data.data["decision"]["plan"] is None
+    await ha.call("start_guest", target_kwh=5)
+    assert entry.runtime_data.data["soc"] is None
+    await ha.hass.async_stop(force=True)
+
+    again = await boot(folder)
+    try:
+        data = again.hass.config_entries.async_entries(
+            "ha_smart_charging")[0].runtime_data.data
+        assert [v["name"] for v in data["vehicles"]] == ["Auto", "Zweitwagen"]
+        assert data["plans"][0]["target_soc"] == 80
+        assert data["settings"]["pv_share_pct"] == 75
+        assert data["guest"]["target_kwh"] == 5 and data["mode"] == "smart"
+    finally:
+        await again.hass.async_stop(force=True)
+
+
+async def test_forecast_solar_service_feeds_the_plan(ha):
+    """Response shape as in the Home Assistant 2026.12 service."""
+    entry = await ha.setup_product()
+    start = dt_util.now().replace(minute=0, second=0, microsecond=0)
+    seen = []
+
+    async def forecast(call):
+        seen.append(dict(call.data))
+        hours = {(start + timedelta(hours=h)).isoformat(): 6000 for h in range(24)}
+        return {"watts": {}, "wh_period": hours}
+
+    ha.hass.services.async_register(
+        "forecast_solar", "get_forecast", forecast,
+        supports_response=SupportsResponse.ONLY)
+    ha.hass.config_entries.async_update_entry(entry, data={
+        **entry.data, "forecast": {"forecast_solar": ["plant", "plant"]}})
+    await ha.hass.async_block_till_done()
+    data = entry.runtime_data.data
+    assert len(seen) == 1 and seen[0]["config_entry"] == "plant"
+    assert data["forecast"]["pv_problem"] is None
+    # 6000 W minus 20 % margin minus 300 W base load
+    assert data["forecast"]["slots"][0]["surplus_w"] == 4500
+
+
+async def test_unavailable_wallbox(ha):
+    entry = await ha.setup_product()
+    await ha.commission()
+    ha.hass.states.async_set("input_boolean.enable", "unavailable")
+    calls = device_calls(ha.hass)
+    await ha.call("set_mode", mode="fast")
+    data = entry.runtime_data.data
+    assert data["decision"]["reason"] == "charger_unavailable" and not calls
+
+
+async def test_topac_detection_by_role(ha):
+    """Entities named arbitrarily are found by the roles of the Shelly integration."""
+    hass = ha.hass
+    host = (await ha.flow("ha_smart_charging_test_lab", {}))["result"]
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=host.entry_id, identifiers={("shelly", "AABBCC")},
+        model="TopAC", sw_version="1.0")
+    registry = er.async_get(hass)
+    units = {"charger_power": "kW"}
+    values = {"charger_enable": "off", "charger_current": "6",
+              "charger_state": "charger_insert", "charger_power": "1.5"}
+    for index, (key, (domain, suffix)) in enumerate(shelly_topac.ROLES.items()):
+        item = registry.async_get_or_create(
+            domain, "shelly", f"AABBCC-comp:{200 + index}-{suffix}",
+            suggested_object_id=f"xyz_{index}", device_id=device.id,
+            config_entry=host)
+        hass.states.async_set(item.entity_id, values.get(key, "0"),
+                              {"unit_of_measurement": units.get(key, "kWh")})
+    found = shelly_topac.detect(hass, device.id)
+    assert set(found) == set(shelly_topac.ROLES)
+    assert shelly_topac.verify(hass, found) == []
+    assert "not_topac:charger_enable" in shelly_topac.verify(
+        hass, {**found, "charger_enable": "input_boolean.enable"})
+    result = await ha.flow(
+        "ha_smart_charging",
+        {"name": "TopAC", "adapter": "shelly_topac", "device_id": device.id},
+        found, {"grid_power": "sensor.grid"}, {})
+    await hass.async_block_till_done()
+    c = result["result"].runtime_data
+    assert c.data["measured"]["power_w"]["value"] == 1500
+    assert c.data["measured"]["charger_state"]["value"] == "connected"
+    c.commissioning["control"] = {"fingerprint": c.fingerprint()}
+    c.control_active = True
+    assert c.release().control
+    dr.async_get(hass).async_update_device(device.id, sw_version="2.0")
+    assert c.release().control_reason == "device_changed"
+
+
+async def test_lab_never_touches_devices(ha):
+    product = await ha.setup_product()
+    await ha.commission()
+    entry = (await ha.flow("ha_smart_charging_test_lab", {}))["result"]
+    await ha.hass.async_block_till_done()
+    calls = device_calls(ha.hass)
+    lab = entry.runtime_data
+    before = len(product.runtime_data.engine.pipeline.journal)
+    await lab.async_perform("set_mode", {"mode": "fast"})
+    await ha.call("step", "ha_smart_charging_test_lab", steps=20, step_s=30)
+    with pytest.raises(ServiceValidationError):
+        await ha.call("set_inputs", "ha_smart_charging_test_lab",
+                      inputs={"enabled": "input_boolean.enable"})
+    statuses = {r["status"] for r in lab.data["journal"]}
+    assert statuses == {"would_send"}
+    assert not calls and ha.hass.states.get("input_boolean.enable").state == "off"
+    assert len(product.runtime_data.engine.pipeline.journal) == before
+    assert lab.simulation.engine is not product.runtime_data.engine
+
+
+def test_v1_migration_keeps_everything():
+    old = {
+        "vehicles": {"a": {"name": "Auto", "battery_kwh": 58, "soc_sensor": "sensor.s",
+                           "efficiency": 90, "plans": [
+                               {"departure": "07:00:00", "target": 80,
+                                "weekdays": [0]}]}},
+        "settings": {"pv_share_pct": 50, "min_current_a": 2, "unknown": 1},
+    }
+    new = migrate_v1(old)
+    engine = new["engine"]
+    assert engine["vehicles"][0]["capacity_kwh"] == 58
+    assert engine["vehicles"][0]["efficiency"] == 0.9
+    assert engine["plans"][0]["time"] == "07:00"
+    assert engine["plans"][0]["vehicle_id"] == "a"
+    assert engine["settings"]["pv_share_pct"] == 50
+    assert engine["settings"]["min_current_a"] == 6
+    assert new["legacy_v1"] == old and new["control_active"] is False

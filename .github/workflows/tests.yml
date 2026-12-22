@@ -1,0 +1,26 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t hasc-test -f docker/Dockerfile.test docker
+      - run: tests/fast.sh
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Syntax
+        run: for f in custom_components/*/frontend/*.js; do cp "$f" /tmp/check.mjs && node --check /tmp/check.mjs || exit 1; done
+      - run: npm ci
+        working-directory: tests/ui
+      - run: docker compose up -d && node docker/setup.mjs
+      - run: node tests/ui/ui.mjs && node tests/ui/e2e.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: tests/ui/output, if-no-files-found: ignore }

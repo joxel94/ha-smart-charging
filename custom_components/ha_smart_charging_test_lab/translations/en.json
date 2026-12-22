@@ -1,0 +1,88 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "The Test Lab is already set up."
+    },
+    "step": {
+      "user": {
+        "title": "Smart Charging Test Lab",
+        "description": "TEST LAB – NO HARDWARE CONTROL. No devices are selected or switched here."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "simulation": {
+        "name": "Simulation",
+        "state": {
+          "running": "Running",
+          "paused": "Paused"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "The Test Lab is not loaded."
+    },
+    "refused": {
+      "message": "Refused: {error}"
+    }
+  },
+  "services": {
+    "step": {
+      "name": "Step",
+      "description": "Step (simulation only).",
+      "fields": {
+        "steps": {
+          "name": "Steps",
+          "description": "Steps."
+        },
+        "step_s": {
+          "name": "Step size (s)",
+          "description": "Step size (s)."
+        }
+      }
+    },
+    "run": {
+      "name": "Run",
+      "description": "Run (simulation only).",
+      "fields": {
+        "speed": {
+          "name": "Speed (simulated seconds per second)",
+          "description": "Speed (simulated seconds per second)."
+        }
+      }
+    },
+    "pause": {
+      "name": "Pause",
+      "description": "Pause (simulation only).",
+      "fields": {}
+    },
+    "reset": {
+      "name": "Reset",
+      "description": "Reset (simulation only).",
+      "fields": {}
+    },
+    "load_scenario": {
+      "name": "Load scenario",
+      "description": "Load scenario (simulation only).",
+      "fields": {
+        "key": {
+          "name": "Scenario",
+          "description": "Scenario."
+        }
+      }
+    },
+    "set_inputs": {
+      "name": "Set inputs",
+      "description": "Set inputs (simulation only).",
+      "fields": {
+        "inputs": {
+          "name": "Inputs",
+          "description": "Inputs."
+        }
+      }
+    }
+  }
+}

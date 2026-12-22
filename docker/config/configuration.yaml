@@ -1,0 +1,35 @@
+# Test instance without real devices and without automatic discovery
+homeassistant:
+  name: Smart Charging Test
+  latitude: 50.0
+  longitude: 10.0
+  elevation: 200
+  unit_system: metric
+  currency: EUR
+  country: DE
+  language: de
+  time_zone: Europe/Berlin
+  packages:
+    mock_wallbox: !include mock_wallbox.yaml
+
+frontend:
+config:
+history:
+logbook:
+recorder:
+  purge_keep_days: 3
+
+logger:
+  default: warning
+  logs:
+    custom_components.ha_smart_charging: info
+    custom_components.ha_smart_charging_test_lab: info
+
+lovelace:
+  dashboards:
+    smart-charging:
+      mode: yaml
+      title: Smart Charging
+      icon: mdi:ev-station
+      show_in_sidebar: true
+      filename: ui-lovelace.yaml

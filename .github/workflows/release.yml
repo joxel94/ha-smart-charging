@@ -1,0 +1,21 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches manifests
+        run: |
+          for f in custom_components/*/manifest.json; do
+            [ "v$(jq -r .version "$f")" = "$GITHUB_REF_NAME" ] || exit 1
+          done
+      - run: |
+          (cd custom_components/ha_smart_charging && zip -r "$OLDPWD/ha_smart_charging.zip" .)
+          (cd custom_components/ha_smart_charging_test_lab && zip -r "$OLDPWD/ha_smart_charging_test_lab.zip" .)
+          gh release create "$GITHUB_REF_NAME" --generate-notes ./*.zip
+        env: { GH_TOKEN: "${{ github.token }}" }
