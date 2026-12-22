@@ -90,11 +90,13 @@ def _set_control(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
     c.control_active = d["active"]
 
 
-def _confirm_control(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
+def _activate_control(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
+    """Commissioning: the checks are confirmed once, from then on it regulates."""
     if c.adapter_problems():
         raise EngineError("adapter_not_verified")
+    c.control_active = True
     c.commissioning["control"] = {
-        **d, "date": d["date"], "recorded": dt_util.utcnow().isoformat(),
+        **d, "recorded": dt_util.utcnow().isoformat(),
         "fingerprint": c.fingerprint(),
     }
 
@@ -184,13 +186,11 @@ ACTIONS: dict[str, Action] = {
         {vol.Required("inspected"): TRUE},
         lambda c, d: c.engine.acknowledge_fault(dt_util.utcnow()), True),
     "set_control": Action({vol.Required("active"): cv.boolean}, _set_control, True),
-    "confirm_control_commissioning": Action({
-        vol.Required("person"): TEXT, vol.Required("reference"): TEXT,
-        vol.Required("date"): _day,
+    "activate_control": Action({
         vol.Required("limits_checked"): TRUE,
         vol.Required("stop_checked"): TRUE,
         vol.Required("readback_checked"): TRUE,
-    }, _confirm_control, True),
+    }, _activate_control, True),
     "confirm_phase_commissioning": Action({
         vol.Required("person"): TEXT, vol.Required("reference"): TEXT,
         vol.Required("date"): _day,

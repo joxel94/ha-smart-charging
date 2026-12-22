@@ -57,18 +57,23 @@ async def test_control_needs_commissioning(ha):
     with pytest.raises(ServiceValidationError):
         await ha.call("set_control", active=True)
     with pytest.raises(vol.Invalid):
-        await ha.call("confirm_control_commissioning", person="X", reference="ab",
-                      date="2026-12-22", limits_checked=False, stop_checked=True,
+        await ha.call("activate_control", limits_checked=False, stop_checked=True,
                       readback_checked=True)
+    assert not entry.runtime_data.release().control
     await ha.commission()
+    await ha.call("set_control", active=False)
+    assert entry.runtime_data.release().control_reason == "observation_mode"
+    await ha.call("set_control", active=True)
     calls = device_calls(ha.hass)
     await ha.call("set_mode", mode="fast")
     await entry.runtime_data.async_refresh()
     assert ha.hass.states.get("input_boolean.enable").state == "on"
     assert float(ha.hass.states.get("input_number.current").state) == 16
-    assert [c[0] for c in calls][:2] == ["set_value", "turn_on"]
+    # the listener runs in threads, only the journal keeps the order
+    assert {c[0] for c in calls} == {"set_value", "turn_on"}
     await entry.runtime_data.async_refresh()
     journal = entry.runtime_data.data["journal"]
+    assert [r["type"] for r in journal] == ["set_current", "enable"]
     assert {r["status"] for r in journal} == {"acknowledged"}
     await ha.call("set_mode", mode="off")
     assert ha.hass.states.get("input_boolean.enable").state == "off"
@@ -213,7 +218,7 @@ async def test_unavailable_wallbox(ha):
 async def test_topac_detection_by_role(ha):
     """Entities named arbitrarily are found by the roles of the Shelly integration."""
     hass = ha.hass
-    host = (await ha.flow("ha_smart_charging_test_lab", {}))["result"]
+    host = await ha.setup_product()
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=host.entry_id, identifiers={("shelly", "AABBCC")},
         model="TopAC", sw_version="1.0")
@@ -246,26 +251,6 @@ async def test_topac_detection_by_role(ha):
     assert c.release().control
     dr.async_get(hass).async_update_device(device.id, sw_version="2.0")
     assert c.release().control_reason == "device_changed"
-
-
-async def test_lab_never_touches_devices(ha):
-    product = await ha.setup_product()
-    await ha.commission()
-    entry = (await ha.flow("ha_smart_charging_test_lab", {}))["result"]
-    await ha.hass.async_block_till_done()
-    calls = device_calls(ha.hass)
-    lab = entry.runtime_data
-    before = len(product.runtime_data.engine.pipeline.journal)
-    await lab.async_perform("set_mode", {"mode": "fast"})
-    await ha.call("step", "ha_smart_charging_test_lab", steps=20, step_s=30)
-    with pytest.raises(ServiceValidationError):
-        await ha.call("set_inputs", "ha_smart_charging_test_lab",
-                      inputs={"enabled": "input_boolean.enable"})
-    statuses = {r["status"] for r in lab.data["journal"]}
-    assert statuses == {"would_send"}
-    assert not calls and ha.hass.states.get("input_boolean.enable").state == "off"
-    assert len(product.runtime_data.engine.pipeline.journal) == before
-    assert lab.simulation.engine is not product.runtime_data.engine
 
 
 def test_v1_migration_keeps_everything():

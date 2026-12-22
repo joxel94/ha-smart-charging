@@ -2,7 +2,7 @@
 
 **Voraussetzung:** Home Assistant 2026.12 oder neuer. Mit älteren Versionen ist die Integration nicht getestet.
 
-> Die Software lief bisher nur mit virtuellen Geräten, nicht mit einer echten Wallbox. Sie startet deshalb im Beobachtungsmodus und sendet nichts, bis du die Steuerung selbst freigibst.
+> Die Software lief bisher nur mit virtuellen Geräten, nicht mit einer echten Wallbox. Sie sendet nichts, bis du die Regelung auf der Karte aktivierst.
 
 ## 1. Sicherung anlegen
 
@@ -17,18 +17,16 @@
 3. **HA Smart Charging** in HACS öffnen und herunterladen.
 4. Home Assistant **neu starten**, dann weiter mit Schritt 3.
 
-HACS meldet neue Versionen selbst. Das Test Lab installiert HACS nicht mit, es wird bei Bedarf von Hand kopiert.
+HACS meldet neue Versionen selbst.
 
 ### Von Hand
 
-1. Das Paket `ha_smart_charging-2.1.0.zip` entpacken. Darin liegt der Ordner `ha_smart_charging`.
+1. Das Paket `ha_smart_charging.zip` (auf GitHub unter **Releases**) entpacken. Darin liegt der Ordner `ha_smart_charging`.
 2. Den Ordner nach `/config/custom_components/` kopieren. Fehlt `custom_components`, lege den Ordner an.
    - **Home Assistant OS:** mit der App (früher Add-on) *Samba share* unter `\\homeassistant.local\config`, oder mit *Studio Code Server* oder *File editor*.
    - **Docker:** in den Ordner, der im Container als `/config` eingebunden ist.
 3. Prüfen: Die Datei `/config/custom_components/ha_smart_charging/manifest.json` muss existieren. Ein doppelter Ordner (`ha_smart_charging/ha_smart_charging`) ist der häufigste Fehler.
 4. Home Assistant **neu starten**. Neu laden der Konfiguration genügt nicht.
-
-Das Test Lab ist optional: `ha_smart_charging_test_lab-2.1.0.zip` genauso nach `custom_components` kopieren. Es braucht die Hauptintegration daneben.
 
 ## 3. Integration einrichten
 
@@ -59,11 +57,11 @@ Einige Tage mitlaufen lassen. Unter **Befehle** steht, was gesendet worden wäre
 - Stimmen Ladeleistung, Ladestand und Phasenzahl?
 - Kommt die Prognose an? (**Einstellungen → Prognosen**)
 
-## 6. Steuerung freigeben
+## 6. Regelung aktivieren
 
 1. **Andere Steuerungen abschalten.** evcc, Automationen oder die Shelly-Zeitpläne dürfen die Wallbox nicht gleichzeitig regeln.
 2. An der Wallbox prüfen: Stromgrenzen, sofortiger Ladestopp, Rückmeldungen. Beim ersten Mal danebenstehen.
-3. Karte → **Einstellungen → Ladepunkt → Inbetriebnahme dokumentieren**, dann **Wallbox steuern** einschalten.
+3. Auf der Karte **Regelung aktivieren** drücken, die drei Prüfungen bestätigen und noch einmal **Regelung aktivieren** drücken.
 4. Zuerst mit **Smart** und wenig Strom testen, dann **Aus** drücken und nachsehen, ob das Laden wirklich endet.
 
 **Schütz für L2/L3:** erst einrichten, wenn Herstellerfreigabe, Prüfung durch eine Elektrofachkraft, unabhängige Verriegelung und echte Schützrückmeldung vorliegen. Zuordnung unter **Geräte & Dienste → HA Smart Charging → Konfigurieren → Externes Schütz**. Ohne diese Freigabe regelt die Integration nur den Strom.
@@ -74,7 +72,7 @@ Laden beenden. Mit HACS die neue Version herunterladen, sonst den Ordner `ha_sma
 
 ## Zurück
 
-- **Nur anhalten:** Karte → **Einstellungen → Ladepunkt → Wallbox steuern** ausschalten. Danach die Wallbox von Hand oder mit der bisherigen Steuerung bedienen.
+- **Nur anhalten:** Karte → **Einstellungen → Ladepunkt → Regelung ausschalten**. Danach die Wallbox von Hand oder mit der bisherigen Steuerung bedienen.
 - **Entfernen:** Integration unter **Geräte & Dienste** löschen, die Karte aus dem Dashboard nehmen, den Ordner löschen und neu starten. Dabei gehen die gespeicherten Fahrzeuge und Pläne verloren.
 
 ## Wenn etwas nicht klappt

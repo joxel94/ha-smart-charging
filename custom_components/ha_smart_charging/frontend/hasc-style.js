@@ -154,10 +154,6 @@ details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;g
 details>summary::before{content:"▸";color:var(--muted)}
 details[open]>summary::before{content:"▾"}
 .toast{position:sticky;bottom:8px;justify-self:center;background:var(--card2);border-radius:12px;padding:10px 16px;box-shadow:var(--shadow)}
-.banner{background:repeating-linear-gradient(135deg,#ffcf3f 0 18px,#f2b705 18px 36px);color:#1b1400;font-weight:700;text-align:center;border-radius:14px;padding:12px;letter-spacing:.02em}
-.bench{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:12px;max-width:1500px;margin:auto}
-.bench>div{display:grid;gap:16px;align-content:start;min-width:0}
-@media(min-width:1000px){.bench{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}.bench>.banner{grid-column:1/-1}}
 .hours{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .hours>div{display:grid;grid-template-columns:2.4em 1fr 1fr;gap:4px;align-items:center}
 .hours input{padding:4px 6px!important}

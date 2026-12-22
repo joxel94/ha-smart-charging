@@ -309,32 +309,20 @@ set_control:
       required: true
       selector:
         boolean:
-confirm_control_commissioning:
+activate_control:
   fields:
     config_entry_id:
       selector:
         config_entry:
           integration: ha_smart_charging
-    date:
-      required: true
-      selector:
-        date:
     limits_checked:
       required: true
       selector:
         boolean:
-    person:
-      required: true
-      selector:
-        text:
     readback_checked:
       required: true
       selector:
         boolean:
-    reference:
-      required: true
-      selector:
-        text:
     stop_checked:
       required: true
       selector:

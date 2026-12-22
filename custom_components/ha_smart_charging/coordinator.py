@@ -164,7 +164,7 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def build_view(self, now: datetime) -> dict[str, Any]:
         view = self.engine.view(now)
         view.update(
-            kind="product", name=self.config_entry.title,
+            name=self.config_entry.title,
             entry_id=self.config_entry.entry_id, specs=specs_as_dict(),
             adapter={
                 "type": self.adapter_type, "entities": jsonable(self.entities),

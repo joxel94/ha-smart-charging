@@ -26,7 +26,7 @@ JOURNAL_SIZE = 500
 
 
 class CommandSink(Protocol):
-    """Only way out of the engine. Implemented by hardware and dry-run sinks."""
+    """Only way out of the engine. Implemented by the hardware sink."""
 
     async def send(self, record: CommandRecord) -> CommandResult: ...
 
@@ -73,10 +73,7 @@ class CommandPipeline:
         """Compare open commands with real read-back values."""
         for channel, record in list(self.pending.items()):
             if _matches(record, snap):
-                if record.status is CommandStatus.WOULD_SEND:
-                    record.simulated_result = "acknowledged"
-                else:
-                    record.status = CommandStatus.ACKNOWLEDGED
+                record.status = CommandStatus.ACKNOWLEDGED
                 record.updated = now
                 self.confirmed[channel] = _readback(channel, snap)
                 self.retries.pop(channel, None)
@@ -118,10 +115,7 @@ class CommandPipeline:
     def _failed(
         self, record: CommandRecord, error: str, now: datetime, settings: Settings
     ) -> None:
-        if record.status is CommandStatus.WOULD_SEND:
-            record.simulated_result = error
-        else:
-            record.status = CommandStatus.FAILED
+        record.status = CommandStatus.FAILED
         record.error = error
         record.updated = now
         channel = _channel(record.type)
@@ -251,13 +245,10 @@ class CommandPipeline:
         now: datetime,
         settings: Settings,
     ) -> None:
-        """Store the sink's answer. A dry run never becomes 'sent'."""
+        """Store the sink's answer."""
         record.updated = now
-        if result.dry_run:
-            record.status = CommandStatus.WOULD_SEND
-        elif result.ok:
-            record.status = CommandStatus.SENT
         if result.ok:
+            record.status = CommandStatus.SENT
             self.pending[_channel(record.type)] = record
         else:
             self._failed(record, result.error or "send_failed", now, settings)

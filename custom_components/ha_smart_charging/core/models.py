@@ -1,4 +1,4 @@
-"""Data model shared by the productive integration and the Test Lab."""
+"""Data model of the charging control."""
 
 from __future__ import annotations
 
@@ -36,7 +36,6 @@ class CommandType(StrEnum):
 class CommandStatus(StrEnum):
     CALCULATED = "calculated"
     SUPPRESSED = "suppressed"
-    WOULD_SEND = "would_send"
     SENT = "sent"
     ACKNOWLEDGED = "acknowledged"
     FAILED = "failed"
@@ -256,10 +255,9 @@ class CommandIntent:
 
 @dataclass(slots=True)
 class CommandResult:
-    """Answer of a sink. ``dry_run`` results can never become 'sent'."""
+    """Answer of a sink."""
 
     ok: bool
-    dry_run: bool = False
     error: str | None = None
 
 
@@ -280,7 +278,6 @@ class CommandRecord:
     error: str | None = None
     attempt: int = 1
     updated: datetime | None = None
-    simulated_result: str | None = None
     measured: dict[str, Any] | None = None
 
 

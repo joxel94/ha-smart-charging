@@ -76,10 +76,8 @@ class Ha:
 
     async def commission(self) -> None:
         await self.call(
-            "confirm_control_commissioning", person="Tester", reference="Mock 1",
-            date="2026-12-22", limits_checked=True, stop_checked=True,
+            "activate_control", limits_checked=True, stop_checked=True,
             readback_checked=True)
-        await self.call("set_control", active=True)
 
 
 async def boot(folder: Path):

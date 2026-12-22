@@ -1,8 +1,8 @@
 # HA Smart Charging
 
-PV-Überschussladen und Ladepläne für eine Wallbox in Home Assistant, ausgelegt auf den Shelly TopAC Portable EV Charger 11 kW. Dazu gehört ein getrenntes **Test Lab**, das dieselbe Regelung ohne jede Hardware simuliert.
+PV-Überschussladen und Ladepläne für eine Wallbox in Home Assistant, ausgelegt auf den Shelly TopAC Portable EV Charger 11 kW.
 
-> Die Software ist an virtuellen Geräten getestet, **nicht an einer echten Wallbox**. Sie startet deshalb im Beobachtungsmodus und sendet erst nach dokumentierter Inbetriebnahme Befehle.
+> Die Software ist an virtuellen Geräten getestet, **nicht an einer echten Wallbox**. Sie sendet erst Befehle, wenn du die Regelung aktivierst.
 
 ![Hauptkarte](docs/card.png)
 
@@ -14,8 +14,6 @@ Ausführliche Anleitung für ein laufendes System: [docs/INSTALLATION.md](docs/I
 2. Home Assistant neu starten.
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → HA Smart Charging**.
 4. Karte ins Dashboard legen: `type: custom:ha-smart-charging-card`. Die JavaScript-Ressource lädt die Integration selbst.
-
-HACS installiert pro Repository nur eine Integration. Das Test Lab deshalb bei Bedarf von Hand kopieren (`custom_components/ha_smart_charging_test_lab`). Es braucht die Produktivintegration im selben Ordner, weil es deren Regelung verwendet.
 
 ## Entitäten zuordnen
 
@@ -34,11 +32,13 @@ Der Netzsensor muss mindestens alle 90 s einen Wert melden (einstellbar), sonst 
 
 ## Inbetriebnahme
 
-1. Im Beobachtungsmodus prüfen, ob Messwerte und berechnete Befehle plausibel sind (Karte → **Befehle**).
+1. Prüfen, ob Messwerte und berechnete Befehle plausibel sind (Karte → **Befehle**). Gesendet wird noch nichts.
 2. Stromgrenzen, Ladestopp und Rückmeldungen an der Wallbox prüfen.
-3. Karte → **Einstellungen → Ladepunkt → Inbetriebnahme dokumentieren**, dann **Wallbox steuern** einschalten.
+3. Auf der Karte **Regelung aktivieren** drücken und die drei Prüfungen bestätigen. Ab dann wird die Wallbox geregelt.
 
-Ändern sich Firmware, Adapter oder Zuordnung, erlischt die Freigabe automatisch.
+Unter **Einstellungen → Ladepunkt** schaltet derselbe Knopf die Regelung wieder aus.
+
+Ändern sich Firmware, Adapter oder Zuordnung, schaltet sich die Regelung ab, bis du sie erneut aktivierst.
 
 ### Phasenumschaltung
 
@@ -77,12 +77,6 @@ Alle Aktionen gibt es auch als Home-Assistant-Dienste, etwa `ha_smart_charging.s
 Prognose und Begründung stehen unter **Warum?**:
 
 ![Warum lädt mein Auto so?](docs/why.png)
-
-## Test Lab
-
-![Test Lab](docs/testlab.png)
-
-Integration **HA Smart Charging Test Lab** hinzufügen und die Karte `type: custom:ha-smart-charging-test-lab-card` anlegen, am besten in einer Panel-Ansicht. Dort lassen sich Uhrzeit, Messwerte, Prognosen, Wallbox, Fahrzeug, Schütz und Fehler einstellen, Szenarien abspielen und Protokolle exportieren. Befehle erscheinen als „würde gesendet“. Das Test Lab hat keinen Zugriff auf Entitäten oder Geräte.
 
 ## Testinstanz in Docker
 

@@ -21,7 +21,7 @@ async function open(path, width, height, scheme, problems) {
   page.on("pageerror", (e) => { if (!/ServiceWorker/.test(e.message)) problems.push(e.message); });
   page.on("console", (m) => { if (m.type() === "error" && /hasc|smart-charging/.test(m.text() + m.location().url) && !/sw-modern/.test(m.text())) problems.push(m.text()); });
   await page.goto(BASE + path);
-  const card = page.locator(path.endsWith("testlab") ? "ha-smart-charging-test-lab-card" : "ha-smart-charging-card");
+  const card = page.locator("ha-smart-charging-card");
   await card.locator("#main .stats").waitFor();
   return { page, card, context };
 }
@@ -231,50 +231,26 @@ const parts = {
     await stored("plans.length === 1");
     await context.close();
   },
-  async lab(problems) {
-    for (const [name, w, h, scheme] of [["lab-desktop", 1400, 1000, "dark"], ["lab-phone", 390, 844, "light"], ["lab-narrow", 320, 700, "dark"]]) {
-      const { page, card, context } = await open("/smart-charging/testlab", w, h, scheme, problems);
-      await layout(card, name); await shot(page, name);
-      if (name === "lab-desktop") {
-        const text = () => card.locator("#main").innerText();
-        await card.locator('[data-act="load_scenario"]').selectOption("contactor_stuck");
-        await page.waitForTimeout(300);
-        await card.locator('[data-act="skip"][data-s="3600"]').click();
-        await card.locator(".note.bad").waitFor();
-        await shot(page, "lab-lockout");
-        await card.locator('[data-act="load_scenario"]').selectOption("sunny");
-        await card.locator(".note.bad").waitFor({ state: "detached" });
-        await card.locator('[data-act="skip"][data-s="21600"]').click();
-        await card.locator(".journal .badge").first().waitFor();
-        assert.match(await text(), /würde gesendet/);
-        assert.doesNotMatch(await text(), /bestätigt/);
-        await page.waitForTimeout(800); // bar animation
-        await shot(page, "lab-sunny");
-        await card.locator('[data-act="step_back"]').click();
-        const soc = card.locator("#i-soc");
-        await card.locator("summary", { hasText: /^Fahrzeug$/ }).click();
-        await soc.fill("77"); await soc.press("Enter");
-        await card.locator(".trio b", { hasText: "77 %" }).waitFor();
-        await card.locator('[data-act="run"]').click();
-        await card.locator('[data-act="pause"]').click();
-        await card.locator('[data-act="run"]').waitFor();
-        const download = page.waitForEvent("download");
-        await card.locator('[data-act="export_log"]').click();
-        assert.match((await download).suggestedFilename(), /protokoll\.json/);
-        await card.locator('[data-act="reset"]').click();
-      }
-      await context.close();
-    }
-  },
 };
 
 const wanted = process.argv.slice(2);
-const results = await Promise.allSettled(Object.entries(parts).filter(([n]) => !wanted.length || wanted.includes(n)).map(async ([name, run]) => {
-  const problems = [];
-  await run(problems);
-  assert.deepEqual(problems, [], `${name}: console`);
-  return name;
-}));
+const results = [];
+for (const [name, run] of Object.entries(parts).filter(([n]) => !wanted.length || wanted.includes(n))) {
+  const problems = []; // one after the other: "flows" changes the plans that "looks" shows
+  try {
+    await run(problems);
+    assert.deepEqual(problems, [], `${name}: console`);
+    results.push({ status: "fulfilled", value: name });
+  } catch (reason) {
+    results.push({ status: "rejected", reason });
+    for (const page of browser.contexts().flatMap((c) => c.pages())) {
+      await shot(page, `failed-${name}`);
+      const state = await page.evaluate(() => { const find = (r) => { for (const e of r.querySelectorAll("*")) { if (e.localName === "ha-smart-charging-card") return e; const x = e.shadowRoot && find(e.shadowRoot); if (x) return x; } }; const v = find(document)?.view; return v && JSON.stringify({ release: v.release, phase: v.phase, d: { ...v.decision, plan: undefined }, journal: v.journal.slice(-4).map((r) => [r.ts, r.type, r.value, r.status, r.error]) }); });
+      console.log(String(state).slice(0, 2500));
+      await page.context().close();
+    }
+  }
+}
 await browser.close();
 for (const r of results) console.log(r.status === "fulfilled" ? `ok   ${r.value}` : `FAIL ${String(r.reason.message).slice(0, 1800)}\n${(r.reason.stack.match(/ui\.mjs:\d+/g) || []).slice(0, 3)}`);
 process.exit(results.some((r) => r.status === "rejected") ? 1 : 0);

@@ -1,7 +1,6 @@
 """One engine per charge point: state, decision, phases and commands.
 
-The productive integration and the Test Lab run exactly this class and
-differ only in the snapshot source and the command sink.
+It gets a snapshot and hands commands to a sink, without knowing Home Assistant.
 """
 
 from __future__ import annotations

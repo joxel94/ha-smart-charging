@@ -20,9 +20,3 @@ views:
           - input_boolean.mock_contactor
           - binary_sensor.mock_schuetz_rueckmeldung
           - input_boolean.mock_interlock
-  - title: Test Lab
-    path: testlab
-    icon: mdi:flask
-    panel: true
-    cards:
-      - type: custom:ha-smart-charging-test-lab-card

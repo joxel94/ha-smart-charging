@@ -65,7 +65,6 @@ async function main() {
       current_l1: sensor("strom_l1"), current_l2: sensor("strom_l2"), current_l3: sensor("strom_l3") },
     { grid_power: sensor("netzleistung"), pv_power: ["input_number.mock_pv"], house_power: "input_number.mock_house" },
     { pv_entity: sensor("pv_prognose"), pv_unit: "W", load_entity: sensor("verbrauchsprognose"), load_unit: "W" });
-  await flow(token, "ha_smart_charging_test_lab", {});
   if (fresh) {
     await helper("mock_pv", 7000); await helper("mock_house", 400); await helper("mock_soc", 42); await helper("mock_current", 6);
     await call("input_boolean", "turn_on", { entity_id: ["input_boolean.mock_plugged", "input_boolean.mock_contactor", "input_boolean.mock_interlock"] });

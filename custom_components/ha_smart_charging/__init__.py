@@ -26,14 +26,14 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 FRONTEND = Path(__file__).parent / "frontend"
 
 
-def frontend_hash(*folders: Path) -> str:
+def frontend_hash(folder: Path) -> str:
     """Changes with the content of any card file.
 
     It is part of the path, so relative imports of the card get it as well and no
     browser keeps an old module next to a new one.
     """
     digest = sha256()
-    for file in sorted(f for folder in folders for f in folder.glob("*.js")):
+    for file in sorted(folder.glob("*.js")):
         digest.update(file.read_bytes())
     return digest.hexdigest()[:12]
 

@@ -16,6 +16,5 @@ jobs:
           done
       - run: |
           (cd custom_components/ha_smart_charging && zip -r "$OLDPWD/ha_smart_charging.zip" .)
-          (cd custom_components/ha_smart_charging_test_lab && zip -r "$OLDPWD/ha_smart_charging_test_lab.zip" .)
           gh release create "$GITHUB_REF_NAME" --generate-notes ./*.zip
         env: { GH_TOKEN: "${{ github.token }}" }

@@ -12,4 +12,3 @@ services:
     volumes:
       - ./docker/config:/config
       - ./custom_components/ha_smart_charging:/config/custom_components/ha_smart_charging:ro
-      - ./custom_components/ha_smart_charging_test_lab:/config/custom_components/ha_smart_charging_test_lab:ro

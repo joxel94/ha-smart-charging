@@ -1,4 +1,4 @@
-// Shared base of the product card and the Test Lab card. No external dependencies.
+// The card: view, dialogs and actions. No external dependencies.
 import { translator, has } from "./hasc-i18n.js";
 import { STYLE } from "./hasc-style.js";
 
@@ -171,24 +171,22 @@ export class HascBase extends HTMLElement {
   // -- main card ------------------------------------------------------------
   render() {
     if (!this._hass) return;
-    morph(this.main, this.view ? this.page() : `<div class="card"><p>${this.t(this.missing ? this.missingText : "loading")}</p></div>`);
+    morph(this.main, this.view ? this.card() : `<div class="card"><p>${this.t(this.missing ? "not_found" : "loading")}</p></div>`);
     if (this.open && this.view) morph(this.dialog.firstElementChild, this.dialogHtml());
     const width = (this.open ? this.dialog : this.main).querySelector(".chart")?.clientWidth;
     if (width && Math.abs(width - (this.chartWidth || 640)) > 8) { this.chartWidth = width; this.render(); }
   }
-  missingText = "not_found";
-  page() { return this.card(); }
 
   card() {
     const { view: v, t } = this, d = v.decision;
     const online = d.enable !== null && v.available;
-    const lab = v.kind === "testlab";
-    const badge = lab ? `<span class="badge warn">TEST LAB</span>` : v.release.control ? `<span class="badge good">${t("controlling")}</span>` : `<span class="badge warn">${t("observing")}</span>`;
+    const badge = v.release.control ? `<span class="badge good">${t("controlling")}</span>` : `<span class="badge warn">${t("observing")}</span>`;
     const s = v.session;
     return `<section class="card" aria-label="${esc(v.name)}">
       <header><span class="dot ${online ? "good" : ""}" role="img" aria-label="${t(online ? "online" : "offline")}" title="${t(online ? "online" : "offline")}"></span>
         <h2>${esc(v.name)}</h2>${badge}
         <button class="icon plain" data-open="settings" aria-label="${t("settings")}" title="${t("settings")}">${GEAR}</button></header>
+      ${v.release.control || !v.admin ? "" : `<div class="note row wrap" id="inactive"><p class="grow">${t("inactive_hint")}</p><button data-act="setup">${t("activate")} …</button></div>`}
       ${v.phase.state === "fault_lockout" ? `<div class="note bad" role="alert"><p><b>${t("p_fault_lockout")}:</b> ${t(`f_${v.phase.fault}`)}</p><button data-open="ack">${t("acknowledge")}</button></div>` : ""}
       ${this.flowBox()}${this.modeBox()}
       ${v.override ? `<div class="note row wrap"><p class="grow"><b>${t("continuous_active")}</b> ${v.override.until ? `${t("until")} ${this.time(v.override.until)}` : ""} ${v.override.limit_kwh ? `${t("until")} ${this.n(v.override.limit_kwh, 1)} kWh` : ""}</p><button data-act="cancel_override">${t("stop")}</button></div>` : ""}
@@ -339,8 +337,8 @@ export class HascBase extends HTMLElement {
       ${this.field("name", t("name"), this.input("name", "text", x.name, 'required minlength="2" maxlength="60"'))}${this.phaseField(x.phases || 3)}
       ${VEHICLE_FIELDS.map(([k, , unit, min, max, step, std]) => this.numberField(k, t(k === "max_current_a" ? "v_max_current_a" : k), x[k] ?? std, unit, min, max, step, true, k === "min_soc" ? t("min_soc_help") : "")).join("")}
       ${this.check("continuous", t("cont_vehicle"), x.continuous)}
-      ${v.kind === "product" ? entity("soc_entity") + entity("limit_entity") + entity("range_entity") : ""}</div>
-      <datalist id="sensors">${v.kind === "product" ? sensors.map((s) => `<option value="${esc(s)}">`).join("") : ""}</datalist>`)];
+      ${entity("soc_entity")}${entity("limit_entity")}${entity("range_entity")}</div>
+      <datalist id="sensors">${sensors.map((s) => `<option value="${esc(s)}">`).join("")}</datalist>`)];
   }
 
   dlg_plan() {
@@ -545,7 +543,7 @@ export class HascBase extends HTMLElement {
     const amps = (x) => (x == null ? "–" : `${this.n(x, x % 1 ? 1 : 0)} A`);
     return [t("commands"), `<div class="box"><h3>${t("live")}</h3><table><thead><tr><th></th><th>${t("target_col")}</th><th>${t("actual_col")}</th><th>${t("filter_status")}</th></tr></thead><tbody>
       ${row(t("enable"), onOff(d.enable), onOff(this.reading("enabled")), ["enable", "disable"])}${row(t("current"), amps(d.current_a), amps(this.reading("set_current_a")), ["set_current"])}${row(t("phase"), `${d.phases_target}P`, `${d.phases_active}P`, ["phase_request"])}</tbody></table>
-      <p class="muted">${v.release.control ? t("released") : `${t("block_reason")}: ${this.error(v.release.control_reason)}`}</p><p class="muted">${t("phase_release")}: ${this.error(v.release.phase_reason)}</p>
+      <p class="muted">${v.release.control ? t("released") : `${t("block_reason")}: ${this.error(v.release.control_reason)}`}</p><p class="muted">${t("phase_release")}: ${(v.release.phase ? t("released") : this.error(v.release.phase_reason))}</p>
       <p class="muted">${t("next")}: ${t(`n_${d.next_action.code}`)}${d.next_action.at ? ` (${this.time(d.next_action.at)})` : ""}</p></div>
       <div class="box"><h3>${t("journal")}</h3>${this.journal()}</div>`];
   }
@@ -553,13 +551,13 @@ export class HascBase extends HTMLElement {
     const { view: v, t, ui } = this;
     const select = (key, label, prefix, values) => `<div class="field grow"><label for="j-${key}">${label}</label><select id="j-${key}" data-act="filter" data-key="${key}" data-value="${ui[key]}"><option value="">${t("all")}</option>${values.map((x) => `<option value="${x}">${t(prefix + x)}</option>`).join("")}</select></div>`;
     const rows = v.journal.filter((r) => (!ui.type || r.type === ui.type) && (!ui.status || r.status === ui.status)).reverse();
-    const kind = { acknowledged: "good", failed: "bad", suppressed: "warn", would_send: "warn" };
+    const kind = { acknowledged: "good", failed: "bad", suppressed: "warn" };
     const car = (id) => (id === "guest" ? t("guest") : v.vehicles.find((x) => x.id === id)?.name || "");
-    return `<div class="row">${select("type", t("filter_type"), "k_", ["enable", "disable", "set_current", "phase_request"])}${select("status", t("filter_status"), "s_", v.kind === "testlab" ? ["would_send", "suppressed"] : ["sent", "acknowledged", "suppressed", "failed"])}</div>
+    return `<div class="row">${select("type", t("filter_type"), "k_", ["enable", "disable", "set_current", "phase_request"])}${select("status", t("filter_status"), "s_", ["sent", "acknowledged", "suppressed", "failed"])}</div>
       <div class="journal scroll" tabindex="0" aria-label="${t("journal")}">${rows.length ? rows.map((r) => `<div><div class="row wrap"><span class="num muted">${new Date(r.ts).toLocaleTimeString(this.lang, { timeZone: v.timezone })}</span><b class="grow">${t(`k_${r.type}`)}${r.value != null ? ` ${this.n(r.value, r.value % 1 ? 1 : 0)}${r.unit === "A" ? " A" : "P"}` : ""}</b><span class="badge ${kind[r.status] || ""}">${t(`s_${r.status}`)}</span></div>
         <span class="muted">${[esc(v.name), esc(car(r.vehicle_id)), t(r.mode), `${r.phases}P`, r.attempt > 1 ? `${t("attempt")} ${r.attempt}` : ""].filter(Boolean).join(" · ")}</span>
         <span class="muted">${esc(this.shortReason(r.reason))}</span>
-        ${r.error ? `<span class="err">${esc(this.error(r.error))}</span>` : r.simulated_result ? `<span class="muted">${t(`sim_${r.simulated_result}`)}</span>` : ""}
+        ${r.error ? `<span class="err">${esc(this.error(r.error))}</span>` : ""}
         ${r.measured ? `<span class="muted num">${t("measured_after")}: ${this.watts(r.measured.power_w)}, ${amps(this, r.measured.set_current_a)}</span>` : ""}</div>`).join("") : `<p class="muted">${t("empty_journal")}</p>`}</div>`;
   }
 
@@ -569,7 +567,7 @@ export class HascBase extends HTMLElement {
     const tabs = `<div class="tabs" role="tablist">${TABS.map((x) => `<button role="tab" data-act="tab" data-tab="${x}" aria-selected="${ui.tab === x}">${t(`t_${x}`)}</button>`).join("")}</div>`;
     return [t("settings"), `${tabs}<div class="dlg" style="padding:0" role="tabpanel" data-panel="${ui.tab}">${this[`tab_${ui.tab}`]()}</div>`];
   }
-  specs() { return this.view.specs || this.view.setting_specs; }
+  specs() { return this.view.specs; }
   settingsForm(section, keys, extra = "") {
     const { t, view: v } = this, specs = this.specs();
     const list = keys || Object.keys(specs).filter((k) => specs[k].section === section);
@@ -586,24 +584,30 @@ export class HascBase extends HTMLElement {
     const { t } = this, all = Object.keys(this.specs()).filter((k) => this.specs()[k].section === "chargepoint");
     return this.releaseBox() + this.settingsForm("chargepoint", all.filter((k) => !PHASE_KEYS.includes(k))) + `<h3>${t("k_phase_request")}</h3>` + this.settingsForm("phases", PHASE_KEYS) + this.mappingBox();
   }
+  // One button starts the control. The first time it asks for the checks at the charger.
   releaseBox() {
-    const { view: v, t } = this;
-    if (v.kind !== "product") return "";
-    const evidence = (key) => { const e = v.commissioning[key]; return e ? `<p class="muted">${t("commission_done")}: ${esc(e.person)}, ${esc(e.date)}, ${esc(e.reference)}</p><div><button class="danger" data-act="revoke_commissioning" data-scope="${key}">${t("revoke")}</button></div>` : ""; };
-    const base = `<div class="grid">${this.field("person", t("person"), this.input("person", "text", "", 'required minlength="2"'))}${this.field("reference", t("reference"), this.input("reference", "text", "", 'required minlength="2"'))}${this.field("date", t("date"), this.input("date", "date", this.localDate(), "required"))}`;
+    const { view: v, t } = this, done = v.commissioning.control, first = !done || v.release.control_reason === "device_changed";
     const checks = (names) => names.map((n) => this.check(n, t(n), false, true)).join("");
-    const text = (n) => this.field(n, t(n), this.input(n, "text", "", 'required minlength="2"'));
-    return `<div class="box"><h3>${t("safety")}</h3>
-      <label class="check"><input type="checkbox" data-act="set_control" data-value="${v.control_active}" ${v.control_active ? "checked" : ""} ${v.admin && v.commissioning.control ? "" : "disabled"}><b>${t("control_switch")}</b></label>
+    const off = v.admin ? "" : "disabled";
+    const button = first
+      ? `${v.admin ? this.form("activate_control", "c", `<p>${t("activate_hint")}</p>${checks(["limits_checked", "stop_checked", "readback_checked"])}`, "activate") : `<p class="muted">${t("admin_only")}</p>`}`
+      : `<div class="row"><button class="${v.control_active ? "danger" : "primary"}" id="control" data-act="set_control" data-active="${!v.control_active}" ${off}>${t(v.control_active ? "deactivate" : "activate")}</button></div>`;
+    return `<div class="box"><h3>${t("control")}</h3>
       <p class="${v.release.control ? "muted" : "note"}">${this.error(v.release.control_reason)}</p>
-      ${v.adapter.problems.length ? `<p class="err">${t("problems")}: ${esc(v.adapter.problems.join(", "))}</p>` : ""}${evidence("control")}
-      ${v.commissioning.control && v.release.control_reason !== "device_changed" ? "" : `<details><summary>${t("commission")}</summary>${this.form("confirm_control_commissioning", "c", `${base}</div>${checks(["limits_checked", "stop_checked", "readback_checked"])}`)}</details>`}
-      <h3>${t("phase_release")}</h3><p class="muted">${this.error(v.release.phase_reason)}</p><p class="muted">${t("p_" + v.phase.state)}</p>${evidence("phase")}
-      ${v.commissioning.phase ? "" : `<details><summary>${t("commission_phase")}</summary><p class="note">${t("phase_warning")}</p>${this.form("confirm_phase_commissioning", "p", `${base}${text("manufacturer_approval")}${text("interlock_description")}${text("contactor_type")}</div>${checks(["interlock_checked", "feedback_checked", "neutral_not_switched"])}`)}</details>`}</div>`;
+      ${v.adapter.problems.length ? `<p class="err">${t("problems")}: ${esc(v.adapter.problems.join(", "))}</p>` : ""}${button}</div>${this.phaseRelease()}`;
+  }
+  // Only with a mapped contactor. Switching phases needs evidence of its own.
+  phaseRelease() {
+    const { view: v, t } = this, e = v.commissioning.phase;
+    if (!v.adapter.entities.contactor_switch) return "";
+    const text = (n, type = "text", value = "") => this.field(n, t(n), this.input(n, type, value, type === "text" ? 'required minlength="2"' : "required"));
+    const checks = ["interlock_checked", "feedback_checked", "neutral_not_switched"].map((n) => this.check(n, t(n), false, true)).join("");
+    return `<div class="box"><h3>${t("phase_release")}</h3><p class="muted">${(v.release.phase ? t("released") : this.error(v.release.phase_reason))}</p><p class="muted">${t("p_" + v.phase.state)}</p>
+      ${e ? `<p class="muted">${t("commission_done")}: ${esc(e.person)}, ${esc(e.date)}, ${esc(e.reference)}</p><div><button class="danger" data-act="revoke_commissioning" data-scope="phase">${t("revoke")}</button></div>`
+        : `<details><summary>${t("commission_phase")}</summary><p class="note">${t("phase_warning")}</p>${this.form("confirm_phase_commissioning", "p", `<div class="grid">${text("person")}${text("reference")}${text("date", "date", this.localDate())}${text("manufacturer_approval")}${text("interlock_description")}${text("contactor_type")}</div>${checks}`)}</details>`}</div>`;
   }
   mappingBox() {
     const { view: v, t } = this;
-    if (v.kind !== "product") return "";
     const rows = Object.entries(v.adapter.entities).filter(([, id]) => id && id !== true).flatMap(([key, ids]) => [ids].flat().map((id) => { const s = this._hass.states[id]; return `<tr><td>${esc(this._hass.localize?.(`component.${this.domain}.options.step.${key}`) || key)}<br><span class="muted">${esc(id)}</span></td><td class="num">${esc(s ? `${s.state} ${s.attributes.unit_of_measurement || ""}` : "?")}</td></tr>`; }));
     return `<details><summary>${t("mapping")}</summary><table class="stack">${rows.join("")}</table><div class="row" style="margin-top:12px"><button data-act="mapping">${t("change_mapping")}</button></div></details>`;
   }
@@ -656,9 +660,9 @@ export class HascBase extends HTMLElement {
   async submit(form) {
     const action = form.dataset.form, data = this.collect(form);
     if (action === "update_settings") { if (await this.run(action, { settings: data }, form)) this.toast(this.t("saved")); return; }
-    if (action === "save_vehicle" && this.view.kind === "product") for (const key of ["soc_entity", "limit_entity", "range_entity"]) data[key] ??= null;
+    if (action === "save_vehicle") for (const key of ["soc_entity", "limit_entity", "range_entity"]) data[key] ??= null;
     if (!(await this.run(action, data, form))) return;
-    if (action.startsWith("confirm_")) this.toast(this.t("saved"));
+    if (action === "activate_control" || action.startsWith("confirm_")) this.toast(this.t("saved"));
     else this.dialog.close();
   }
   handle(type, event) {
@@ -730,7 +734,8 @@ export class HascBase extends HTMLElement {
         delete this.drafts[id];
         this.ui.planDelete = null;
         return this.run("delete_plan", { id });
-      case "set_control": if (!(await this.run(name, { active: el.checked }))) el.checked = this.view.control_active; return;
+      case "setup": this.ui.tab = "chargepoint"; return this.show("settings");
+      case "set_control": return this.run(name, { active: el.dataset.active === "true" });
       case "revoke_commissioning": return this.confirm(el) && this.run(name, { scope });
       case "mapping":
         this.dialog.close();

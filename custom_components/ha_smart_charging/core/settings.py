@@ -1,4 +1,4 @@
-"""Settings with one single specification used by backend, UI and Test Lab."""
+"""Settings with one single specification used by backend and UI."""
 
 from __future__ import annotations
 

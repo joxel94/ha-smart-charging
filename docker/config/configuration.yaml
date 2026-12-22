@@ -23,7 +23,6 @@ logger:
   default: warning
   logs:
     custom_components.ha_smart_charging: info
-    custom_components.ha_smart_charging_test_lab: info
 
 lovelace:
   dashboards:

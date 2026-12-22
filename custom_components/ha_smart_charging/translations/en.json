@@ -11,7 +11,7 @@
     "step": {
       "user": {
         "title": "Charge point",
-        "description": "The integration starts in observation mode and only sends commands after documented commissioning.",
+        "description": "The integration sends commands only after you activate the control on the card.",
         "data": {
           "name": "Name",
           "adapter": "Charger adapter",
@@ -20,7 +20,7 @@
       },
       "charger": {
         "title": "Map charger",
-        "description": "Changing the mapping voids the commissioning until it is documented again.",
+        "description": "A changed mapping stops the control until you activate it again.",
         "data": {
           "charger_enable": "Charging enable (switch)",
           "charger_current": "Current limit",
@@ -80,7 +80,7 @@
       },
       "charger": {
         "title": "Map charger",
-        "description": "Changing the mapping voids the commissioning until it is documented again.",
+        "description": "A changed mapping stops the control until you activate it again.",
         "data": {
           "charger_enable": "Charging enable (switch)",
           "charger_current": "Current limit",
@@ -320,7 +320,7 @@
       "message": "Continuous charging is not possible in mode off."
     },
     "commissioning_missing": {
-      "message": "Document the commissioning first."
+      "message": "Complete the commissioning first."
     },
     "adapter_not_verified": {
       "message": "The charger adapter is not verified."
@@ -649,33 +649,21 @@
         }
       }
     },
-    "confirm_control_commissioning": {
-      "name": "Document commissioning",
-      "description": "Document commissioning.",
+    "activate_control": {
+      "name": "Activate control",
+      "description": "Completes the commissioning. From then on the integration controls the charger.",
       "fields": {
         "config_entry_id": {
           "name": "Charge point",
           "description": "Only needed with several charge points."
         },
-        "date": {
-          "name": "Date",
-          "description": "Date."
-        },
         "limits_checked": {
           "name": "Current limits checked",
           "description": "Current limits checked."
         },
-        "person": {
-          "name": "Checked by",
-          "description": "Checked by."
-        },
         "readback_checked": {
           "name": "Read-back checked",
           "description": "Read-back checked."
-        },
-        "reference": {
-          "name": "Record / evidence",
-          "description": "Record / evidence."
         },
         "stop_checked": {
           "name": "Stop checked",

@@ -49,19 +49,25 @@ await page.goto(`${BASE}/smart-charging/laden`);
 const card = page.locator("ha-smart-charging-card");
 await card.locator(".stats").waitFor();
 await card.evaluate(async (host) => { for (const { id } of host.view.plans) await host.send("delete_plan", { id }); });
-await card.locator('.actions [data-open="settings"]').click();
-const control = card.locator('input[data-act="set_control"]');
-assert.equal(await control.isDisabled(), true);
+const shot = (name) => page.screenshot({ path: `tests/ui/output/${name}.png` });
+await shot("activate-card");
+await card.locator('#inactive [data-act="setup"]').click();
+assert.equal(await card.locator("#control").count(), 0);
+await card.locator('form[data-form="activate_control"]').waitFor(); await shot("activate-dialog");
 assert.equal(await state("input_boolean.mock_enable"), "off");
-for (const [form, texts] of [["confirm_control_commissioning", {}], ["confirm_phase_commissioning", { manufacturer_approval: "Mock", interlock_description: "Mock", contactor_type: "Mock" }]]) {
-  await card.locator(`details:has(form[data-form="${form}"]) > summary`).click();
+for (const [form, texts] of [["activate_control", null], ["confirm_phase_commissioning", { person: "Automatischer Test", reference: "Virtuelle Wallbox", manufacturer_approval: "Mock", interlock_description: "Mock", contactor_type: "Mock" }]]) {
+  if (texts) await card.locator(`details:has(form[data-form="${form}"]) > summary`).click();
   const f = card.locator(`form[data-form="${form}"]`);
-  for (const [k, v] of Object.entries({ person: "Automatischer Test", reference: "Virtuelle Wallbox", ...texts })) await f.locator(`[name="${k}"]`).fill(v);
+  for (const [k, v] of Object.entries(texts || {})) await f.locator(`[name="${k}"]`).fill(v);
   for (const box of await f.locator("input[type=checkbox]").all()) await box.check();
   await f.locator("button.primary").click();
   await f.waitFor({ state: "detached" });
 }
-await control.check();
+await card.locator("#control", { hasText: "Regelung ausschalten" }).click();
+await card.locator("#control", { hasText: "Regelung aktivieren" }).click();
+await card.locator("#control", { hasText: "Regelung ausschalten" }).waitFor();
+await shot("activate-done");
+assert.equal(await card.locator("#inactive").count(), 0);
 console.log("ok   commissioning through the card");
 await page.keyboard.press("Escape");
 const target = async (n) => Number(await state("input_number.mock_current")) === n && (await state("input_boolean.mock_enable")) === "on";

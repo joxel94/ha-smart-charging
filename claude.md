@@ -3,20 +3,17 @@
 **Stand:** 22.12.2026  
 **Status:** Verbindliches Entwicklungsziel für Coding-Agenten  
 **Zielprodukt:** Vollständig nutzbare, schlanke Home-Assistant-Custom-Integration zur Wallboxsteuerung mit PV-Überschuss, intelligenten Ladeplänen und moderner evcc-inspirierter Bedienoberfläche.  
-**Zusatzprodukt:** Separates **HA Smart Charging Test Lab** zur vollständigen Eingabesimulation und transparenten Ausgabe sämtlicher hypothetischer Wallboxbefehle.  
 **Priorität:** Sichere Hardwaregrenzen > Zielerreichung > PV-Eigenverbrauch > Komfort.  
-**WICHTIG:** Dies ist eine Produktspezifikation, **keine Simulatorspezifikation**. Das Test Lab ist ein separates Testwerkzeug und darf die produktive Kernarchitektur nicht dominieren.
 
 ## 1. Verbindliche Grundsätze für den Agenten
 
 1. Bestehendes Repository und implementierte Module weiterentwickeln, nicht ohne Grund neu beginnen.
 2. Diese Spezifikation ist maßgeblich; widersprechende ältere Versionen v1.x werden ersetzt.
 3. Implementiere die **echte Home-Assistant-Komponente**, inklusive produktivem Wallboxadapter, Konfigurationsfluss, Entitäten, Planung, Prognosen und Lovelace-Karte. Hardwareabhängige Funktionen bis zur Verifikation sicher sperren.
-4. Implementiere daneben eine **klar getrennte Test-Lab-Komponente**, die dieselbe Regelungsengine verwendet, aber niemals echte Hardwarebefehle ausführt.
-5. Keine hartcodierten Entity-IDs, kein MQTT-Zwang, keine separate Datenbank, kein eigener Hintergrundserver, keine Hausbatterie- und Strompreisoptimierung.
-6. Die Hardware-Sicherheitsfunktion kann nicht durch Home Assistant ersetzt werden. Vor realer externer Phasenumschaltung sind Herstellerfreigabe und elektrische Abnahme erforderlich.
-7. Fortschritt in `DEVELOPMENT.md` mit den Stufen **implementiert / Unit-getestet / in HA getestet / an Hardware geprüft** dokumentieren. Nicht vorzeitig „fertig“ melden.
-8. Alle neuen UI-Funktionen mit realen Backend-Entitäten/Aktionen verbinden, keine Attrappen oder rein kosmetischen Schalter.
+4. Keine hartcodierten Entity-IDs, kein MQTT-Zwang, keine separate Datenbank, kein eigener Hintergrundserver, keine Hausbatterie- und Strompreisoptimierung.
+5. Die Hardware-Sicherheitsfunktion kann nicht durch Home Assistant ersetzt werden. Vor realer externer Phasenumschaltung sind Herstellerfreigabe und elektrische Abnahme erforderlich.
+6. Fortschritt in `DEVELOPMENT.md` mit den Stufen **implementiert / Unit-getestet / in HA getestet / an Hardware geprüft** dokumentieren. Nicht vorzeitig „fertig“ melden.
+7. Alle neuen UI-Funktionen mit realen Backend-Entitäten/Aktionen verbinden, keine Attrappen oder rein kosmetischen Schalter.
 
 ## 2. Bekannte Hardware und Integrationen
 
@@ -28,25 +25,13 @@
 - Beispiel vorhandener Verbrauchssensor: `sensor.hausverbrauch`; gefilterter Sensor: `sensor.hausverbrauch_geglaettet`. Keine feste Bindung an diese Namen.
 - Keine Hausbatterie und keine dynamischen Tarife im Produktumfang.
 
-## 3. Produktmodule und klare Trennung
-
-### A. HA Smart Charging (Produktivkomponente)
+## 3. Produktumfang
 
 - Installierbar via HACS, grafischer Einrichtungs- und Optionsdialog.
 - Native Home-Assistant-Entitäten, Dienste/Aktionen und versionierte Persistenz.
 - Echte Sensoren, Fahrzeugprofile, Wallboxadapter, Regelung, Prognosen, Ladepläne, Phasenstrategie, Diagnose.
 - Eigene, hochwertig gestaltete Lovelace-Karte mit Fahrzeug-, Plan-, Prognose- und Einstellungsdialogen.
-- Normaler Betrieb **nicht** von Test-Lab-Entitäten abhängig.
-- Bei Inbetriebnahme zunächst schreibfreier Beobachtungsmodus möglich, danach gezielt freigeschaltete echte Steuerung. Beobachtungsmodus ist ein **Werkzeug zur Inbetriebnahme**, nicht das Produktziel.
-
-### B. HA Smart Charging Test Lab (separates Testwerkzeug)
-
-- Eigener Bereich bzw. zweite Custom-Integration mit eigener Karte und eindeutigem Namen/Badge **TEST LAB – KEINE HARDWARESTEUERUNG**.
-- Kann sämtliche externen Eingänge der **gleichen** Kernregelung künstlich setzen, Zeit vor-/zurückstellen und Szenarien abspielen.
-- Nimmt **keine echten Steuerbefehle** an Wallbox, Shelly, Schütz oder sonstige Geräte vor.
-- Zeigt alle berechneten und hypothetisch auszugebenden Befehle mit Zeit, Parametern, Grund und erwartetem Folgezustand.
-- Keine gemeinsame aktive Steuerinstanz oder überschneidende Zustands-/Befehlsqueue mit dem Produktivladepunkt. Strikte Trennung durch Adapter und eindeutige Instanz-IDs.
-- Test Lab ist optional installier-/aktivierbar; Produktivkomponente bleibt ohne Test Lab vollständig nutzbar.
+- **Ein Knopf „Regelung aktivieren“** schließt die Inbetriebnahme ab und startet die echte Regelung. Vorher werden keine Befehle gesendet. Kein Test Lab, keine Simulation im Produkt.
 
 ## 4. Ladepunkte, Fahrzeuge und Gäste
 
@@ -101,7 +86,7 @@ Grafische Auswahl: Netzanschlusspunkt-Wirkleistung (Bezug positiv, Einspeisung n
 
 **Entscheidung → Befehlsabsicht → Sicherheitsprüfung → Freigabe/Unterdrückung → Versand (nur Produktivmodus) → Bestätigung → Messwertabgleich.**
 
-Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp, Wert, Einheit, Phase, Modus, Status `calculated|suppressed|would_send|sent|acknowledged|failed`, Fehlercode, gemessener Folgezustand. Keine Behauptung einer Bestätigung ohne echte Rückmeldung.
+Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp, Wert, Einheit, Phase, Modus, Status `calculated|suppressed|sent|acknowledged|failed`, Fehlercode, gemessener Folgezustand. Keine Behauptung einer Bestätigung ohne echte Rückmeldung.
 
 ## 7. PV-Überschussregelung
 
@@ -165,7 +150,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 - Responsiv ab 320 px; keine horizontalen Scrollbalken, Touch-Ziele mindestens ca. 44 px, Tastaturbedienung, Fokusmarkierung, semantische Labels, Kontrast, keine Information nur durch Farbe.
 - Visuelle Hierarchie: **Status und nächste Aktion zuerst**, Details aufklappbar, seltene Einstellungen in eigenen Dialogen.
 - Zeit-/Leistungs-/Energieeinheiten konsistent (A, W/kW, kWh, %, Uhrzeit), lokale Zeitzone, plausible Rundung.
-- Reale Zustände, Prognosen und hypothetische Befehle ausdrücklich unterscheiden. Keine Fake-Daten in der Produktivkarte.
+- Reale Zustände, Prognosen und nicht gesendete Befehle ausdrücklich unterscheiden. Keine Fake-Daten in der Produktivkarte.
 
 ### 10.2 Hauptkarte
 
@@ -194,7 +179,6 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 - **Fahrzeuge:** Profile, Limits, SOC-Quellen, Gastverwaltung.
 - **Prognosen:** Forecast.Solar, Verbrauchsprognose, Qualität/Alter, Fallback.
 - **Diagnose:** Messwerte, Entscheidungen, Fehler, Befehlsjournal.
-- **Test Lab:** **nicht** im produktiven Einstellungsdialog verstecken, sondern als separat markierte Testoberfläche.
 
 ### 10.5 Transparenz: „Warum lädt mein Auto so?“
 
@@ -214,48 +198,14 @@ Zwei Bereiche:
 - Nächster voraussichtlicher Befehl, soweit belastbar.
 
 **Chronologisches Journal**
-- Zeit, Ladepunkt, Fahrzeug, Modus, Befehl (`enable`, `disable`, `set_current`, `phase_request`), Wert, Grund, Status (`would_send`, `sent`, `acknowledged`, `suppressed`, `failed`) und Fehler.
+- Zeit, Ladepunkt, Fahrzeug, Modus, Befehl (`enable`, `disable`, `set_current`, `phase_request`), Wert, Grund, Status (`sent`, `acknowledged`, `suppressed`, `failed`) und Fehler.
 - Begrenzt und persistent, filterbar nach Befehl/Status; keine Protokollflut durch unveränderte Sollwerte.
-- Im Test Lab `would_send` statt `sent`, niemals eine reale Bestätigung vortäuschen.
 
 ### 10.7 Visuelle Abnahme
 
 - Hauptkarte, Plan-Dialog, Einstellungsdialog, Fahrzeugauswahl, Gastmodus, Prognose und Befehlsübersicht auf Desktop und Smartphone prüfen.
 - Keine überlappenden Elemente, abgeschnittenen Texte, unleserlichen Kontraste oder funktionslosen Buttons.
 - Screenshot-/Browserprüfung mit realer Docker-HA-Instanz; bei Bedarf UI-Regressionstests mit Playwright.
-
-## 11. HA Smart Charging Test Lab – detaillierte Anforderungen
-
-### 11.1 Alle Eingänge manuell steuerbar
-
-**Testzeit und Umgebung:** aktuelle simulierte Uhrzeit, Zeitfortschritt/Zeitsprung, Zeitzone, Ladepunkt-/Fahrzeugauswahl, Betriebsmodus, Auto-/Festphase, Teststart/-pause/-reset.
-
-**Netz/PV:** Netzbezug oder Einspeisung (signiert), PV-Erzeugung, Haushaltsgrundlast, Netzreserve, Prognosezeitreihen pro Slot (PV und Verbrauch), Forecast-Alter, Prognoseunsicherheit, Sensor-Updatezeiten.
-
-**Wallbox:** verbunden/nicht verbunden, Status, gemessene Ladeleistung, Session-kWh, aktuelle Soll-/Iststromstufe, min/max/step, 1P/3P, L1/L2/L3-Spannungen und -Ströme, simulierte Befehlsbestätigung, Timeout, Fehlercodes.
-
-**Fahrzeug:** normales Auto oder Gast, SOC, Batterie-kWh, Fahrzeuglimit, Effizienz, max. Strom/Leistung, optional Ladeziel, Abfahrtszeit, Gast-kWh-Ziel.
-
-**Phasenhardware:** Schütz-Sollstellung, rückgemeldete Stellung, unabhängige Freigabe (nur simuliert), Verzögerung, klebender Kontakt, falsche Phasenspannung, Shelly offline.
-
-**Fehler-Injektion:** `unknown`, `unavailable`, NaN, veraltete Werte, Zeitüberschreitung, fehlender SOC, PV-Ausfall, Prognosefehler, Schützfehler, Neustart mitten im Wechsel.
-
-- Jeder Eingabewert als Slider/Zahlenfeld/Toggle/Dropdown mit Einheit, Grenzen und Hilfe. Zeitreihen per editierbarer Slot-Liste oder CSV/JSON-Import (nur Test Lab).
-- Szenarien speicherbar, exportierbar/importierbar; Beispiel-Szenarien sonnig, bewölkt, Deadline, Gast, Phasenwechsel, Sensorfehler.
-
-### 11.2 Vollständige Ausgabe und nachvollziehbarer Ablauf
-
-- Aktueller Controller-Zustand, ausgewählter Plan, PV-Budget, prognostizierte Energie, Soll-Endzeit, berechnete Endzeit, gewählter Strom/Phase.
-- **Exakt derselbe `ControlDecision` und `CommandIntent` wie im Produktivcode**, aber über `DryRunCommandSink` statt Hardwareadapter.
-- Bei jeder Auswertung: Eingabesnapshot, Entscheidungsgrund, Berechnung, geplante Aktion, `would_send`-Befehl mit vollständigen Parametern und hypothetischem Ergebnis.
-- Schalt-/Befehlsjournal und Zeitachse, schrittweises Ausführen, Vor-/Zurücksetzen der Simulation, Export des Testprotokolls.
-- Keine Netzwerk-/Geräteaktionen aus dem Test Lab, auch nicht bei versehentlicher Auswahl produktiver Entitäten. Negative Tests erzwingen dies.
-
-### 11.3 Tests
-
-- Snapshot-Tests für Befehlsabsichten und Entscheidungen bei identischen Eingaben.
-- Endzeitregler 15/16 A und seltene Wechsel, PV-Anteil 0/50/75/100 %, Phasenwechsel-FSM, SOC-/Gast-kWh-Plan, Forecast-Ausfall, Restart, Fahrzeugwechsel.
-- **Test Lab und produktive Engine müssen dieselben Algorithmen verwenden**, sonst ist die Testaussage wertlos.
 
 ## 12. Softwarearchitektur
 
@@ -266,12 +216,8 @@ custom_components/ha_smart_charging/
   storage.py, services.yaml, translations/{de,en}.json
   core/{models,controller,surplus,planner,endtime,forecast,phase_fsm,validation}.py
   adapters/{entity_adapter,shelly_topac,command_sink}.py
-custom_components/ha_smart_charging_test_lab/
-  __init__.py, manifest.json, config_flow.py, coordinator.py
-  simulation.py, scenarios.py, services.yaml, translations/{de,en}.json
 frontend/
   ha-smart-charging-card.js
-  ha-smart-charging-test-lab-card.js
 tests/
   unit/, integration/, ui/, scenarios/
 .github/workflows/
@@ -286,7 +232,6 @@ LICENSE
 - Architektur darf sich an vorhandenem Repository orientieren; Verzeichnisnamen sind Vorschläge, **Trennung der Verantwortlichkeiten ist verbindlich**.
 - Ein einziger Controller je Ladepunkt besitzt die Befehlsentscheidung; alle Hardware-I/O über Adapter/Sinks, nie direkt aus UI oder Planer.
 - HA `DataUpdateCoordinator` und asynchrone APIs; persistente Konfiguration/Pläne/Fehler mit Migrationen.
-- Test Lab importiert nur reine Core-Algorithmen und eigene Dry-Run-Adapter, keine produktiven Command-Sinks.
 - Logging, Journal, Diagnosesensoren, Versions-/Migrationspfad und datensparsame Speicherung.
 
 ## 13. Qualität, Sicherheit und Abnahme
@@ -297,7 +242,6 @@ LICENSE
 - Prognosen: Lücken, veraltete Slots, Einheiten, Fehlprognose, Grundlastfallback, PV- und EV-Doppelzählung.
 - Phasen-FSM: Stopp-Timeout, 0-W-Fehlschluss, Schützrückmeldung falsch, Strom/Spannung widersprüchlich, Neustart im Wechsel, persistente Sperre.
 - Produktiver Adapter: Schreibbestätigung, Retry-Policy, Offline, Idempotenz, falsche Firmware/Entität, konkurrierende Steuerung; mit Mocks.
-- Test Lab: jeder Eingang setzbar, korrekter `would_send`-Output, **garantiert keine realen Schaltbefehle**.
 - Datenmigration aus v1.x ohne Verlust von Fahrzeugplänen und Einstellungen.
 - Browser/UI: Desktop/Mobil, hell/dunkel, Tastatur, Touch, Formvalidierung, Dialoge, Befehlsjournal.
 
@@ -310,19 +254,18 @@ LICENSE
 ### 13.3 Fertigkriterien
 
 1. **Produktivkomponente:** Alle Softwarefunktionen implementiert und über HA bedienbar; produktiver TopAC-Adapter vorhanden, realer Betrieb bei ungeprüfter Hardware bewusst gesperrt.
-2. **Test Lab:** Unabhängig nutzbar, alle Eingänge steuerbar, alle hypothetischen Wallboxbefehle transparent, keine echte Hardwaresteuerung.
-3. **GUI:** Hochwertige evcc-inspirierte Hauptkarte und vollständige Dialoge; keine nur simulierten Einstellungen im normalen Produktdialog.
-4. **Fahrzeuge:** Mehrere Profile, korrekte Plantrennung, Gast ohne SOC und mit kWh-/Zeit-Ziel.
-5. **Prognosen:** beeinflussen Entscheidungen nachweislich, nicht nur Diagnoseanzeigen.
-6. **Tests:** Docker-HA-Browserflows und automatisierte Tests bestanden, offene Hardwareprüfungen explizit ausgewiesen.
-7. **Dokumentation:** Setup, Entity-Mapping, Screenshots, Sicherheitsvoraussetzungen, Migration, Test-Lab-Bedienung, bekannte Grenzen.
+2. **GUI:** Hochwertige evcc-inspirierte Hauptkarte und vollständige Dialoge; keine nur simulierten Einstellungen im normalen Produktdialog.
+3. **Fahrzeuge:** Mehrere Profile, korrekte Plantrennung, Gast ohne SOC und mit kWh-/Zeit-Ziel.
+4. **Prognosen:** beeinflussen Entscheidungen nachweislich, nicht nur Diagnoseanzeigen.
+5. **Tests:** Docker-HA-Browserflows und automatisierte Tests bestanden, offene Hardwareprüfungen explizit ausgewiesen.
+6. **Dokumentation:** Setup, Entity-Mapping, Screenshots, Sicherheitsvoraussetzungen, Migration, bekannte Grenzen.
 
 ## 14. Offene Hardwarefragen (nicht durch den Agenten erfinden)
 
 - Exakte TopAC-Firmware, lokale API/HA-Entitäten, Schreib-/Lesesemantik, Phasentelemetrie und zulässige externe Phasenumschaltung.
 - Externer Shelly, Schütztyp, Verdrahtung, geeignete Hilfskontakte, unabhängige elektrische Verriegelung, elektrische Abnahme und Herstellerfreigabe.
 - Netzsensor, PV-Gesamtleistung, Fahrzeug-SOC-Quellen und tatsächliche Limits.
-- Produktivfreigabe darf nicht durch einen simplen UI-Schalter erfolgen, wenn erforderliche Nachweise fehlen.
+- „Regelung aktivieren“ verlangt einmalig die Bestätigung der Prüfungen an der Wallbox. Die Phasenumschaltung braucht zusätzlich ihre eigene Abnahme.
 
 ## 15. Verbindliche Reihenfolge
 
@@ -332,7 +275,6 @@ LICENSE
 4. **Produktiven TopAC-Adapter** implementieren, zunächst mit Mock-Hardware und schreibfreiem Test.
 5. **Externe Phasenstrategie** mit sicherer FSM implementieren, Hardwarefreigabe bis zur Abnahme sperren.
 6. **GUI sichtbar und umfassend modernisieren**: Hauptkarte, Pläne, Fahrzeuge, Gäste, Prognose, Befehlsübersicht.
-7. **Separates Test Lab** auf derselben Engine implementieren, sämtliche Eingänge und Befehle abbilden.
-8. Docker-Browserabnahme, Regression, HACS/Hassfest/CI, Dokumentation und Releasevorbereitung.
+7. Docker-Browserabnahme, Regression, HACS/Hassfest/CI, Dokumentation und Releasevorbereitung.
 
-**Leitsatz:** Eine fertige Home-Assistant-Ladekomponente ist das Produkt. Das Test Lab ist ein isoliertes Diagnose- und Entwicklungswerkzeug. Prognosen planen, Istwerte regeln, Hardwareverriegelungen sichern.
+**Leitsatz:** Eine fertige Home-Assistant-Ladekomponente ist das Produkt. Prognosen planen, Istwerte regeln, Hardwareverriegelungen sichern.
