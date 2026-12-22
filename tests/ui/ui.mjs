@@ -27,7 +27,15 @@ async function open(path, width, height, scheme, problems) {
 }
 // Nothing may stick out of the card or dialog, and targets must be large enough.
 async function layout(card, name) {
-  const bad = await card.evaluate((host) => {
+  let bad;
+  for (let i = 0; i < 12; i++) { // the page may still be rearranging after a resize
+    if (!(bad = await measure(card)).length) return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.deepEqual(bad, [], `${name}: layout`);
+}
+async function measure(card) {
+  return card.evaluate((host) => {
     const root = host.shadowRoot, dialog = root.querySelector("dialog"), area = dialog.open ? dialog : root.getElementById("main");
     const limit = area.getBoundingClientRect(), out = [];
     if (area.scrollWidth > area.clientWidth + 1) out.push(`scrollWidth ${area.scrollWidth} > ${area.clientWidth}`);
@@ -42,7 +50,6 @@ async function layout(card, name) {
     if (/undefined|NaN(?!<)|\[object/.test(area.innerText.replace(/NaN$/gm, ""))) out.push(`text: ${area.innerText.match(/.*(undefined|\[object|NaN).*/)?.[0]}`);
     return out;
   });
-  assert.deepEqual(bad, [], `${name}: layout`);
 }
 const close = (card) => card.locator('dialog [data-act="close"]').click();
 
