@@ -13,8 +13,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from custom_components.ha_smart_charging import frontend_hash
 from custom_components.ha_smart_charging.adapters import shelly_topac
+from custom_components.ha_smart_charging.card import CARD_URL, frontend_hash
 from custom_components.ha_smart_charging.core.models import (
     CommandRecord,
     CommandType,
@@ -64,6 +64,24 @@ async def test_abandoned_setup_does_not_block_a_new_one(ha):
     again = await ha.flow("ha_smart_charging", start, charger)
     assert again["type"] == "abort" and again["reason"] == "already_configured"
     assert len(ha.hass.config_entries.async_entries("ha_smart_charging")) == 1
+
+
+async def test_card_is_one_current_dashboard_resource(ha, folder):
+    resources = ha.hass.data["lovelace"].resources
+    await resources.async_create_item({"res_type": "module", "url": "/local/other.js"})
+    for old in ("aaa", "bbb"):
+        await resources.async_create_item({
+            "res_type": "module",
+            "url": f"/ha_smart_charging_static/{old}/ha-smart-charging-card.js"})
+    entry = await ha.setup_product()
+    urls = ["/local/other.js", ha.hass.data[CARD_URL]]
+    assert [r["url"] for r in resources.async_items()] == urls
+    await ha.hass.config_entries.async_reload(entry.entry_id)
+    assert [r["url"] for r in resources.async_items()] == urls
+    await ha.hass.config_entries.async_remove(entry.entry_id)
+    assert [r["url"] for r in resources.async_items()] == urls[:1]
+    await ha.setup_product()
+    assert [r["url"] for r in resources.async_items()] == urls
 
 
 async def test_control_needs_commissioning(ha):

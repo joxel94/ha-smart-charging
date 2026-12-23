@@ -246,16 +246,6 @@ class Engine:
             raise EngineError("deadline_in_past")
         return dict(jsonable(self.controller.preview(self, request, now)))
 
-    def open_need_kwh(self) -> float | None:
-        """Energy up to the charge limit or guest target, None when unknown."""
-        if self.guest:
-            goal = self.guest.target_kwh
-            return None if goal is None else max(0.0, goal - self.guest_kwh())
-        if (v := self.vehicle) is None or self.planning_soc is None:
-            return None
-        return ac_energy_kwh(self.soc_limit(self.snapshot), self.planning_soc,
-                             v.capacity_kwh, v.efficiency)
-
     # -- control cycle ----------------------------------------------------
 
     def step(

@@ -95,7 +95,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 - Manueller Mindest-PV-Anteil 0–100 %; 100 % bedeutet ohne geplanten Netzbezug, bei 0 % genügt jeder Überschuss über 0. Netzstrom ergänzt bis zum nächsten Ladeschritt. Anzeige des wirksamen Werts.
 - Start nur, wenn der Überschuss gemessen stabil ist **und** die Prognose ihn für die nächsten 30 min erwartet (Messwert plus prognostizierte Änderung). Ohne Prognose zählt der Messwert.
 - Gerechnet wird immer mit den Leistungsgrenzen der tatsächlich aktiven Phasenzahl.
-- Optional **Auto-PV-Anteil** aus Prognose, verbleibender Energie, Deadline und Unsicherheit mit dem Ziel des geringsten Netzbezugs: höchster Anteil, bei dem der nächste Ladeplan ohne Netzladefenster auskommt, sonst 0 %. Ohne Ladeplan mindestens 50 %; aktive Ladepläne dürfen erforderlichen Netzbezug zur Zielerreichung freigeben und müssen dies erklären.
+- Optional **Auto-PV-Anteil** aus Prognose, verbleibender Energie, Deadline und Unsicherheit mit dem Ziel des geringsten Netzbezugs: höchster Anteil, bei dem der nächste Ladeplan ohne Netzladefenster auskommt, sonst 0 %. Ohne aktiven Ladeplan gilt immer der von Hand eingestellte Wert; aktive Ladepläne dürfen erforderlichen Netzbezug zur Zielerreichung freigeben und müssen dies erklären.
 - Start-/Stop-Hysterese, Schaltverzögerung, Messwertalter, Wolken-/Flatterunterdrückung und Befehlsrate konfigurierbar. Startvorschläge: Regelintervall 10 s, Netzreserve 200 W, Startstabilität 120 s, Stopstabilität 180 s.
 - Stromraster und 1P/3P-Mindestleistung beachten (bei 230 V ca. 1,38 kW bei 1P/6 A, 4,14 kW bei 3P/6 A).
 

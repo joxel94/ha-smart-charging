@@ -45,7 +45,7 @@ HACS meldet neue Versionen selbst.
 type: custom:ha-smart-charging-card
 ```
 
-Die JavaScript-Datei bindet die Integration selbst ein. Erscheint „Custom element doesn't exist“, die Seite im Browser neu laden, in der App die App neu starten.
+Die Karte bindet die Integration selbst ein, als Eintrag unter **Einstellungen → Dashboards → ⋮ → Ressourcen**. Diesen Eintrag nicht ändern, er wird bei jedem Update angepasst. Wer Ressourcen in YAML verwaltet, muss nichts eintragen, sollte aber nach einem Update die Seite einmal neu laden.
 
 Danach auf der Karte **Einstellungen → Fahrzeuge** öffnen: Batteriegröße, Sensor für den Ladestand, Ladelimit und Mindestladung eintragen.
 

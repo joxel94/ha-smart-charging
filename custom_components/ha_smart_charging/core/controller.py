@@ -209,7 +209,7 @@ class Controller:
         slots = self._slots(eng, now, request.deadline)
         share = d.pv_share_pct
         if s.auto_pv_share and eng.forecast_ok and request.need_kwh > 0:
-            share, _ = _auto_pct(compute, request, fill_like_yesterday(slots), 0)
+            share, _ = _auto_pct(compute, request, fill_like_yesterday(slots))
         result = compute(request, share / 100, slots)
         self._complete(eng, result, request)
         return result
@@ -246,47 +246,34 @@ class Controller:
             if best is None or _urgency(result) < _urgency(best):
                 best, chosen = result, request
         open_plan = chosen if best and best.need_kwh > 0 else None
-        if auto:
-            d.pv_share_source = "auto"
+        if auto and open_plan:
             self._auto_share(eng, d, open_plan, compute, now)
-            if open_plan:
-                best = compute(open_plan, d.pv_share_pct / 100, self.slots)
+            best = compute(open_plan, d.pv_share_pct / 100, self.slots)
+        else:
+            self.auto_share = None  # without an open plan the share of the user counts
         if best and chosen:
             self._complete(eng, best, chosen)
         return best
 
     def _auto_share(
-        self, eng: Engine, d: ControlDecision, plan: PlanRequest | None,
+        self, eng: Engine, d: ControlDecision, request: PlanRequest,
         compute: Compute, now: datetime,
     ) -> None:
-        """Lower the PV share until the plan needs no grid window, at most to 0.
-
-        Without a plan nothing must be bought, so the need up to the charge limit is
-        compared with one day and at least half is PV.
-        """
-        request = plan
-        if request is None:
-            need = eng.open_need_kwh()
-            if need is None or need <= 0.01:
-                d.pv_share_pct = 100.0
-                self.auto_share = None
-                return
-            request = PlanRequest("", now + timedelta(days=1), need)
+        """Lower the PV share until the plan needs no grid window, at most to 0."""
         forecast = eng.pv_forecast
         key = (request.id, request.target_soc, request.target_kwh, request.pv_max_kwh
-               is None, plan and request.deadline, forecast and forecast.issued)
+               is None, request.deadline, forecast and forecast.issued)
         old = self.auto_share
         if old is None or old["key"] != key or now >= old["until"]:
             last = old["pct"] if old and old["key"][0] == request.id else None
             pct, results = _auto_pct(
-                compute, request, fill_like_yesterday(self.slots),
-                0 if plan else 50, last)
+                compute, request, fill_like_yesterday(self.slots), last)
             full = results[100]
             self.auto_share = old = {
                 "key": key, "until": now + SHARE_INTERVAL, "pct": pct,
                 "info": {
                     "enough": full.window_kwh <= 0.3,
-                    "window": results[pct].window_kwh > 0.3, "plan": bool(plan),
+                    "window": results[pct].window_kwh > 0.3,
                     "need_kwh": round(full.need_kwh, 1),
                     "pv_kwh": round(results[pct].pv_kwh, 1),
                     "full_pv_kwh": round(full.pv_kwh, 1),
@@ -295,7 +282,7 @@ class Controller:
                                    for x in self.slots[96:]),
                 },
             }
-        d.pv_share_pct = float(old["pct"])
+        d.pv_share_pct, d.pv_share_source = float(old["pct"]), "auto"
         d.params["auto_share"] = old["info"]
 
     # -- decision ---------------------------------------------------------
@@ -726,27 +713,21 @@ class Controller:
 
 
 def _auto_pct(
-    compute: Compute, request: PlanRequest, slots: list[SurplusSlot], low: int,
+    compute: Compute, request: PlanRequest, slots: list[SurplusSlot],
     last: int | None = None,
 ) -> tuple[int, dict[int, PlanResult]]:
     """Highest PV share that needs no grid window before the departure.
 
-    Lowering the share starts charging with weaker sun. If even ``low`` needs a
+    Lowering the share starts charging with weaker sun. If even 0 % needs a
     window the sun is too weak anyway, so all of it is used.
     """
-    results = {pct: compute(request, pct / 100, slots) for pct in range(low, 101, 10)}
+    results = {pct: compute(request, pct / 100, slots) for pct in range(0, 101, 10)}
     free = [p for p, x in results.items() if x.window_kwh <= 0.05]
     # small forecast changes must not move the share up and down
     if (last in results and results[last].window_kwh <= 0.3
             and (not free or max(free) - last <= 10)):
         return last, results
-    if free:
-        return max(free), results
-    if low == 0:
-        return 0, results
-    # without a plan nothing has to be bought: only as low as it is useful
-    least = min(x.grid_kwh for x in results.values())
-    return max(p for p, x in results.items() if x.grid_kwh <= least + 0.1), results
+    return (max(free) if free else 0), results
 
 
 def _urgency(plan: PlanResult) -> tuple[int, datetime]:

@@ -71,7 +71,7 @@ Bei Unstimmigkeiten sperrt die Integration das Laden dauerhaft, auch über Neust
 
 **Mindest-PV-Anteil:** Bei 100 % lädt das Auto nur mit Überschuss. Darunter darf Netzstrom bis zum nächsten Ladeschritt ergänzen. Bei 0 % genügt jeder Überschuss über 0. Als Überschuss zählt, was nach Hausverbrauch und Netzreserve (Standard 200 W) übrig bleibt.
 
-**PV-Anteil automatisch:** Senkt den Anteil alle 5 Minuten so weit, bis der nächste Ladeplan laut Prognose ohne Netzladefenster auskommt. Reicht der Überschuss allein, bleibt es bei 100 %. Reicht auch 0 % nicht, gilt 0 %, und jede Sonne wird genutzt. Ohne Ladeplan sinkt der Anteil höchstens auf 50 %. Der Schalter steht in den Einstellungen und in der Planvorschau, die Begründung unter „Warum?“. Ohne brauchbare Prognose gilt der Regler.
+**PV-Anteil automatisch:** Senkt den Anteil alle 5 Minuten so weit, bis der nächste Ladeplan laut Prognose ohne Netzladefenster auskommt. Reicht der Überschuss allein, bleibt es bei 100 %. Reicht auch 0 % nicht, gilt 0 %, und jede Sonne wird genutzt. Ohne aktiven Ladeplan, oder wenn dessen Ziel erreicht ist, gilt der von Hand eingestellte Mindest-PV-Anteil. Der Schalter steht in den Einstellungen und in der Planvorschau, die Begründung unter „Warum?“. Ohne brauchbare Prognose gilt der Regler.
 
 **Mindestladung:** Je Fahrzeug einstellbar (Einstellungen → Fahrzeuge). Liegt der Ladestand darunter, lädt Smart sofort mit voller Leistung, auch aus dem Netz. Danach geht es normal weiter. „Aus“ bleibt aus, und das Ladelimit gilt weiter. 0 schaltet die Mindestladung ab. Ladepläne rechnen das sofortige Laden mit ein, das Diagramm zeigt es orange.
 

@@ -6,9 +6,12 @@ class HaSmartChargingCard extends HascBase {
     return { schema: [{ name: "entry_id", selector: { config_entry: { integration: "ha_smart_charging" } } }] };
   }
 }
-customElements.define("ha-smart-charging-card", HaSmartChargingCard);
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "ha-smart-charging-card", name: "HA Smart Charging",
-  description: "PV-Überschussladen, Ladepläne und Befehlsübersicht",
-});
+// right after an update a cached start page may already have loaded the previous version
+if (!customElements.get("ha-smart-charging-card")) {
+  customElements.define("ha-smart-charging-card", HaSmartChargingCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "ha-smart-charging-card", name: "HA Smart Charging",
+    description: "PV-Überschussladen, Ladepläne und Befehlsübersicht",
+  });
+}

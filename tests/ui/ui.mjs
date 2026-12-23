@@ -3,6 +3,7 @@
 // Uses the installed Chrome; screenshots go to tests/ui/output.
 import { mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { login } from "../../docker/setup.mjs";
 
@@ -13,13 +14,14 @@ const token = await login();
 const tokens = { ...token, hassUrl: BASE, clientId: `${BASE}/`, expires: Date.now() + token.expires_in * 1000 };
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
 
-async function open(path, width, height, scheme, problems) {
+async function open(path, width, height, scheme, problems, prepare) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, locale: "de-DE", hasTouch: width < 500 });
   await context.addInitScript((t) => { localStorage.hassTokens = JSON.stringify(t); }, tokens);
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
   page.on("pageerror", (e) => { if (!/ServiceWorker/.test(e.message)) problems.push(e.message); });
   page.on("console", (m) => { if (m.type() === "error" && /hasc|smart-charging/.test(m.text() + m.location().url) && !/sw-modern/.test(m.text())) problems.push(m.text()); });
+  await prepare?.(page);
   await page.goto(BASE + path);
   const card = page.locator("ha-smart-charging-card");
   await card.locator("#main .stats").waitFor();
@@ -54,6 +56,43 @@ async function measure(card) {
 const close = (card) => card.locator('dialog [data-act="close"]').click();
 
 const parts = {
+  // The first visit must work without a refresh, whatever the browser still has in its cache.
+  async loading(problems) {
+    const path = "/smart-charging/laden", old = "/ha_smart_charging_static/0123456789ab/";
+    // The start page of an earlier version: Home Assistant loads its extra modules with this hook.
+    const cachedStart = (page) => page.addInitScript((url) => {
+      Object.defineProperty(window, "__haLoadExtraModules", {
+        get: () => () => { import(url).catch(() => {}); }, set: () => {},
+      });
+    }, `${old}ha-smart-charging-card.js`);
+    const cases = {
+      "old file is gone": async (page) => {
+        await cachedStart(page);
+        await page.route(`**${old}*`, (route) => route.fulfill({ status: 404, body: "" }));
+      },
+      "old version from the cache": async (page) => {
+        await cachedStart(page);
+        await page.route(`**${old}*`, (route) => route.fulfill({
+          contentType: "text/javascript", path: fileURLToPath(new URL(`../../custom_components/ha_smart_charging/frontend/${route.request().url().split("/").pop()}`, import.meta.url)) }));
+      },
+      "slow connection": (page) => page.route("**/ha_smart_charging_static/**", async (route) => {
+        await new Promise((r) => setTimeout(r, 2500));
+        await route.continue();
+      }),
+    };
+    await Promise.all(Object.entries(cases).map(async ([name, prepare]) => {
+      const found = [];
+      let asked = false;
+      const { page, context } = await open(path, 1000, 900, "dark", found, async (p) => {
+        p.on("request", (r) => { asked ||= r.url().includes(old); });
+        await prepare(p);
+      });
+      assert.equal(asked, name.startsWith("old"), `${name}: old file requested`);
+      assert.equal(await page.locator("hui-error-card").count(), 0, name);
+      problems.push(...found.filter((p) => !/404/.test(p)).map((p) => `${name}: ${p}`));
+      await context.close();
+    }));
+  },
   async looks(problems) {
     await Promise.all([["desktop-dark", 1280, 1000, "dark"], ["desktop-light", 1280, 1000, "light"], ["phone-dark", 390, 844, "dark"], ["narrow-light", 320, 700, "light"]].map(async ([name, w, h, scheme]) => {
       const { page, card, context } = await open("/smart-charging/laden", w, h, scheme, problems);
@@ -156,6 +195,17 @@ const parts = {
     console.log(`     ${(await why.innerText()).replace(/\s+/g, " ")}`);
     await layout(card, "flow-auto-share"); await why.scrollIntoViewIfNeeded(); await shot(page, "flow-auto-share");
     await close(card);
+    // without an active plan the share set by hand counts, also with the automatic on
+    const switchPlans = (ids, enabled) => card.evaluate(async (host, [ids, enabled]) => {
+      const active = host.view.plans.filter((p) => ids ? ids.includes(p.id) : p.enabled);
+      for (const p of active) await host.send("save_plan", { ...p, enabled });
+      return active.map((p) => p.id);
+    }, [ids, enabled]);
+    const paused = await switchPlans(null, false);
+    assert(paused.length, "no active plan");
+    await card.locator(".chip", { hasText: /95 % fest/ }).waitFor();
+    await switchPlans(paused, true);
+    await card.locator(".chip", { hasText: /% Auto/ }).waitFor();
     await card.evaluate((host) => host.send("update_settings", { settings: { auto_pv_share: false } }));
     // minimum charge: refused above the limit, then charging at once
     const minimum = async (value) => {

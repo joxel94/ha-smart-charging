@@ -236,9 +236,31 @@ async def test_auto_share_needs_forecast():
     p = Plant(auto_pv_share=True, pv_share_pct=80)
     await p.run(20)
     assert (p.d.pv_share_source, p.d.pv_share_pct) == ("manual", 80)
+    add_plan(p, 10, 80)
+    await p.run(20)
+    assert (p.d.pv_share_source, p.d.pv_share_pct) == ("manual", 80)
     p.eng.pv_forecast = p.forecast({h: 4500 for h in range(20)})
     await p.run(20)
-    assert p.d.pv_share_source == "auto" and 50 <= p.d.pv_share_pct < 100
+    assert p.d.pv_share_source == "auto" and p.d.pv_share_pct < 100
+
+
+@pytest.mark.parametrize("share", [0, 35, 100])
+async def test_without_open_plan_the_share_of_the_user_counts(share):
+    p = auto_plant({h: 2000 for h in range(24)}, hours=0, pv_share_pct=share)
+    await p.run(20)
+    chosen = ("manual", share)
+    assert (p.d.pv_share_source, p.d.pv_share_pct) == chosen
+    assert "auto_share" not in p.d.params
+    add_plan(p, 10, 80)
+    await p.run(20)
+    assert (p.d.pv_share_source, p.d.pv_share_pct) == ("auto", 30)
+    plan = next(iter(p.eng.plans.values()))
+    p.eng.save_plan(replace(plan, enabled=False), p.now)
+    await p.run(20)
+    assert (p.d.pv_share_source, p.d.pv_share_pct) == chosen
+    p.eng.save_plan(replace(plan, target_soc=p.soc - 5), p.now)
+    await p.run(20)
+    assert (p.d.pv_share_source, p.d.pv_share_pct) == chosen  # target reached
 
 
 def auto_plant(hourly, target=80, hours=10, **settings):
@@ -264,11 +286,6 @@ async def test_auto_share_drops_on_a_dull_day_with_plan():
     assert p.d.pv_share_pct == 30 and p.enabled and not info["enough"]
     assert not info["window"] and p.d.plan.grid_start is None
     assert info["pv_kwh"] > info["full_pv_kwh"]
-    # without a plan nothing has to be bought
-    q = auto_plant({h: 2000 for h in range(24)}, hours=0)
-    q.pv = 2000
-    await q.run(600)
-    assert q.d.pv_share_pct >= 50 and not q.enabled
 
 
 async def test_auto_share_waits_for_the_better_sun():

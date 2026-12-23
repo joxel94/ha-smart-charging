@@ -417,7 +417,7 @@ export class HascBase extends HTMLElement {
       ${done ? "" : `<div class="stats">${stat(t("plan_energy"), `${this.n(p.need_kwh, 1)} <small>kWh</small>`, `${this.n(p.pv_kwh, 1)} ${t("pv")} · ${this.n(p.grid_kwh, 1)} ${t("grid")}`)}${stat(t("grid_start"), p.grid_start ? this.time(p.grid_start) : t("not_needed"))}${stat(t("predicted"), this.time(p.finish))}</div>`}
       ${p.boost_end ? `<p class="num" id="boost">${t("boost_text", { kwh: this.n(p.boost_kwh, 1), end: this.time(p.boost_end) })}</p>` : ""}
       ${p.achievable_soc != null ? `<p class="note">${t("reachable_until", { soc: this.n(p.achievable_soc) })}</p>` : ""}
-      <div class="row wrap"><p class="grow num">${t("pv_share")}: <b>${this.n(p.pv_share_pct)} %</b> <span class="muted">${t(v.settings.auto_pv_share ? "share_is_auto" : "share_is_fixed")}</span></p>${v.admin ? `<label class="check"><span>${t("automatic")}</span><input type="checkbox" class="sw" role="switch" data-act="auto_share" ${v.settings.auto_pv_share ? "checked" : ""} data-value="${v.settings.auto_pv_share}"></label>` : ""}</div>
+      <div class="row wrap"><p class="grow num">${t("pv_share")}: <b>${this.n(p.pv_share_pct)} %</b> <span class="muted">${t(v.settings.auto_pv_share && p.need_kwh > 0 ? "share_is_auto" : "share_is_fixed")}</span></p>${v.admin ? `<label class="check"><span>${t("automatic")}</span><input type="checkbox" class="sw" role="switch" data-act="auto_share" ${v.settings.auto_pv_share ? "checked" : ""} data-value="${v.settings.auto_pv_share}"></label>` : ""}</div>
       ${this.chart(p)}<details><summary>${t("details")}</summary>${this.planTable(p)}</details></div>`;
   }
   loadPreview(plan) {
@@ -650,8 +650,8 @@ export class HascBase extends HTMLElement {
   shareReason(d) {
     const { t } = this, a = d.params.auto_share;
     if (!a) return "";
-    const vars = { need: this.n(a.need_kwh, 1), sun: this.n(a.full_pv_kwh, 1), pv: this.n(a.pv_kwh, 1), when: a.plan ? `${t("until")} ${this.time(a.deadline)}` : t("next_day") };
-    const text = a.enough ? "share_enough" : a.plan ? (a.window ? "share_zero" : "share_lower") : d.pv_share_pct < 100 ? "share_day" : "share_no_gain";
+    const vars = { need: this.n(a.need_kwh, 1), sun: this.n(a.full_pv_kwh, 1), pv: this.n(a.pv_kwh, 1), when: `${t("until")} ${this.time(a.deadline)}` };
+    const text = a.enough ? "share_enough" : a.window ? "share_zero" : "share_lower";
     vars.share = this.n(d.pv_share_pct);
     return `<div class="box" id="auto-share"><h3>${t("pv_share")} ${t("auto")}: ${this.n(d.pv_share_pct)} %</h3><p>${t(text, vars)}</p>${a.assumed ? `<p class="muted">${t("share_assumed")}</p>` : ""}</div>`;
   }
