@@ -23,6 +23,7 @@ from .settings import Settings
 from .validation import ChargerCapabilities, flag, number
 
 JOURNAL_SIZE = 500
+MANUAL_INTERVAL_S = 5  # single commands of the user need no long pause
 
 
 class CommandSink(Protocol):
@@ -182,11 +183,15 @@ class CommandPipeline:
                 del self.retries[channel]
         error = self._refusal(now, intent, cap, release, locked=locked)
         last = self.last_dispatch.get(channel)
+        manual = "manual" in decision.params
+        interval = settings.min_command_interval_s
+        if manual:
+            interval = min(interval, MANUAL_INTERVAL_S)
         if (
             not stopping
             and intent.type is not CommandType.PHASE_REQUEST
             and last
-            and (now - last).total_seconds() < settings.min_command_interval_s
+            and (now - last).total_seconds() < interval
         ):
             return None
         if error:
@@ -198,7 +203,7 @@ class CommandPipeline:
             self.suppressed.pop(channel, None)
         record = CommandRecord(
             id=self.next_id, ts=now, charge_point=self.charge_point,
-            vehicle_id=decision.vehicle_id, source="controller",
+            vehicle_id=decision.vehicle_id, source="manual" if manual else "controller",
             mode=decision.mode.value, type=intent.type, value=intent.value,
             unit=intent.unit, phases=decision.phases_active, reason=intent.reason,
             attempt=attempt,
@@ -300,7 +305,7 @@ def _intents(
     intents: list[CommandIntent] = []
     if decision.enable is False and flag(snap.enabled) is True:
         intents.append(CommandIntent(CommandType.DISABLE, None, None, decision.reason))
-    elif decision.enable and decision.current_a is not None:
+    if decision.current_a is not None:
         actual = number(snap.set_current_a)
         if actual is None or abs(actual - decision.current_a) >= 0.05:
             intents.append(
@@ -310,7 +315,7 @@ def _intents(
             )
         # Enable only once a current within the target is confirmed, so the
         # vehicle never starts with an old higher limit.
-        if flag(snap.enabled) is not True and (
+        if decision.enable and flag(snap.enabled) is not True and (
             actual is not None and actual <= decision.current_a + 0.05
         ):
             intents.append(

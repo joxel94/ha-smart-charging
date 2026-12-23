@@ -168,7 +168,8 @@
           "phase_switching": "Phasenumschaltung",
           "continuous": "Dauerhaft laden mit Minimalstrom",
           "pv_short": "Überschuss voraussichtlich zu kurz",
-          "min_soc": "Mindestladung"
+          "min_soc": "Mindestladung",
+          "manual": "Handbetrieb"
         }
       },
       "target_current": {
@@ -342,6 +343,27 @@
     },
     "no_saved_vehicle": {
       "message": "Dafür muss ein gespeichertes Fahrzeug ausgewählt sein."
+    },
+    "manual_not_active": {
+      "message": "Der Handbetrieb ist nicht aktiv."
+    },
+    "safety_lockout": {
+      "message": "Eine Sicherheitssperre ist aktiv."
+    },
+    "charger_unavailable": {
+      "message": "Die Wallbox liefert keine gültigen Werte."
+    },
+    "no_vehicle": {
+      "message": "Kein Fahrzeug verbunden."
+    },
+    "invalid_current": {
+      "message": "Der Strom liegt außerhalb der eingestellten Grenzen."
+    },
+    "phase_evidence_missing": {
+      "message": "Abnahme und Herstellerfreigabe der Phasenumschaltung sind nicht dokumentiert."
+    },
+    "phase_hardware_changed": {
+      "message": "Die Zuordnung des Schützes hat sich seit der Abnahme geändert."
     }
   },
   "services": {
@@ -756,6 +778,48 @@
         "limit_soc": {
           "name": "Ladelimit",
           "description": "Ladelimit in Prozent."
+        }
+      }
+    },
+    "start_manual": {
+      "name": "Handbetrieb starten",
+      "description": "Übernimmt den aktuellen Zustand der Wallbox. Endet nach 15 Minuten ohne Eingabe.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        }
+      }
+    },
+    "set_manual": {
+      "name": "Handbetrieb: Vorgabe senden",
+      "description": "Laden, Sollstrom oder Phasen im Handbetrieb vorgeben.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
+        },
+        "enable": {
+          "name": "Laden",
+          "description": "Laden freigeben oder stoppen."
+        },
+        "current_a": {
+          "name": "Sollstrom",
+          "description": "Sollstrom in Ampere."
+        },
+        "phases": {
+          "name": "Phasen",
+          "description": "1 oder 3. Nur mit abgenommenem Schütz."
+        }
+      }
+    },
+    "end_manual": {
+      "name": "Handbetrieb beenden",
+      "description": "Stoppt das Laden und beendet den Handbetrieb.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Ladepunkt",
+          "description": "Nur bei mehreren Ladepunkten nötig."
         }
       }
     }

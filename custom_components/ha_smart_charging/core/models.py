@@ -169,6 +169,18 @@ class Override:
 
 
 @dataclass(slots=True)
+class Manual:
+    """Manual operation for the setup: targets of the user instead of the control."""
+
+    until: datetime
+    current_a: float
+    enable: bool = False
+    phases: int | None = None  # None keeps the present position
+    running: bool = False  # the charger confirmed the enable
+    ending: bool = False  # stops charging first, then it is over
+
+
+@dataclass(slots=True)
 class ChargeSession:
     started: datetime
     start_kwh: float

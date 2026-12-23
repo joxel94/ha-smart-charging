@@ -17,8 +17,10 @@ from .models import (
     ChargerState,
     ChargeSession,
     CommandRecord,
+    CommandType,
     ControlDecision,
     GuestSession,
+    Manual,
     Mode,
     Override,
     PlanStatus,
@@ -35,6 +37,7 @@ from .settings import Settings
 from .validation import flag, is_stale, number
 
 GUEST_PLAN = "guest"
+MANUAL_TIME = timedelta(minutes=15)  # without input the manual operation ends
 VEHICLE_PLUG_STATES = {
     ChargerState.CONNECTED, ChargerState.CHARGING, ChargerState.PAUSED_CHARGER,
     ChargerState.PAUSED_VEHICLE, ChargerState.COMPLETED,
@@ -88,6 +91,7 @@ class Engine:
         self.vehicle_id: str | None = None
         self.guest: GuestSession | None = None
         self.override: Override | None = None
+        self.manual: Manual | None = None
         self.continuous_once = False
         self.session: ChargeSession | None = None
         self.meter = EnergyMeter()
@@ -267,6 +271,7 @@ class Engine:
         self._track_session(now, snap, min(120.0, max(0.0, dt)), gained, power)
         self._expire(now)
         self._check_min()
+        self._track_manual(now, snap)
 
         if release.control and release.phase:
             self.fsm.supervise(now, snap, self.settings)
@@ -281,7 +286,8 @@ class Engine:
             if not (release.control and release.phase):
                 wish = decision.phases_target
             elif self.fsm.can_request(
-                now, snap, self.settings, "phase_rest" in decision.params):
+                now, snap, self.settings,
+                bool(self.manual) or "phase_rest" in decision.params):
                 self.fsm.request(decision.phases_target, now)
             elif not self.fsm.busy and not self.fsm.locked:
                 decision.warnings.append("phase_switch_waiting")
@@ -301,10 +307,34 @@ class Engine:
             decision.warnings.append("energy_estimated")
         self.decision = decision
         self.pipeline.reconcile(now, snap, self.settings)
-        return self.pipeline.plan(
+        records = self.pipeline.plan(
             now, decision, snap, self.settings, cap, release,
             locked=self.fsm.locked, contactor=contactor, phase_wish=wish,
         )
+        if (self.manual and self.manual.ending and flag(snap.enabled) is False
+                and not self.fsm.busy):
+            self.manual = None
+            self.controller.reset()
+        return records
+
+    def _track_manual(self, now: datetime, snap: Snapshot) -> None:
+        """Nothing in the manual operation starts charging again on its own."""
+        if (m := self.manual) is None:
+            return
+        m.ending = m.ending or now >= m.until
+        enabled = flag(snap.enabled)
+        if self.fsm.locked:
+            m.enable, m.phases = False, None
+        elif (snap.charger_state.value == ChargerState.FAULT
+                or self.is_connected(snap) is False):
+            m.enable = False
+        elif self.fsm.busy:
+            m.running = False  # stopped on purpose, continues after the change
+        elif m.enable and enabled:
+            m.running = True
+        elif m.running and enabled is False:
+            # the car, the charger or another control ended it
+            m.enable = m.running = False
 
     def _forecast_quality(self, now: datetime, snap: Snapshot) -> None:
         age = self.settings.forecast_max_age_h
@@ -367,7 +397,53 @@ class Engine:
 
     # -- user actions -----------------------------------------------------
 
+    def start_manual(self, now: datetime) -> None:
+        """Take over the present state, so that starting changes nothing."""
+        enabled = flag(self.snapshot.enabled)
+        amps = number(self.snapshot.set_current_a)
+        if self.fsm.locked:
+            raise EngineError("safety_lockout")
+        if enabled is None or amps is None or self.snapshot.charger_state.error:
+            raise EngineError("charger_unavailable")
+        # commands on their way count more than the old read-back
+        waiting = self.pipeline.pending
+        if (sent := waiting.get("set_current")) and sent.value is not None:
+            amps = float(sent.value)
+        if sent := waiting.get("enable"):
+            enabled = sent.type is CommandType.ENABLE
+        self.manual = Manual(now + MANUAL_TIME, amps, enabled)
+        self.pipeline.retries.clear()
+
+    def set_manual(
+        self, now: datetime, enable: bool | None = None,
+        current_a: float | None = None, phases: int | None = None,
+    ) -> None:
+        m, s = self.manual, self.settings
+        if m is None or m.ending:
+            raise EngineError("manual_not_active")
+        if self.fsm.locked:
+            raise EngineError("safety_lockout")
+        if enable and self.is_connected(self.snapshot) is not True:
+            raise EngineError("no_vehicle")
+        if current_a is not None and not s.min_current_a <= current_a <= s.max_current_a:
+            raise EngineError("invalid_current")
+        if phases is not None and not self.release.phase:
+            raise EngineError(self.release.phase_reason)
+        if enable is not None:
+            m.enable, m.running = enable, False
+        if current_a is not None:
+            m.current_a = current_a
+        if phases is not None:
+            m.phases = phases
+        m.until = now + MANUAL_TIME
+        self.pipeline.retries.clear()
+
+    def end_manual(self) -> None:
+        if self.manual:
+            self.manual.ending = True
+
     def _switch_vehicle(self) -> None:
+        self.end_manual()
         self.controller.reset()
         self.pipeline.invalidate()
         self.override = None
@@ -376,6 +452,7 @@ class Engine:
         self.soc_meter = self.meter.total_kwh
 
     def set_mode(self, mode: Mode) -> None:
+        self.end_manual()
         if self.override:
             self.cancel_override()
         self.mode = mode
@@ -415,6 +492,7 @@ class Engine:
             raise EngineError("mode_off")
         if until and until <= now:
             raise EngineError("end_time_in_past")
+        self.end_manual()
         self.override = Override(now, self.meter.total_kwh, until, limit_kwh)
 
     def cancel_override(self) -> None:
@@ -522,6 +600,7 @@ class Engine:
             "vehicle_id": self.vehicle_id, "guest": guest,
             "guest_profiles": list(self.guest_profiles.values()),
             "plans": list(self.plans.values()), "override": self.override,
+            "manual": self.manual,
             "continuous": "once" if self.continuous_once
             else "always" if self.continuous else "off",
             "flow": self.flow(now), "session": session, "soc": self.soc,
@@ -552,7 +631,8 @@ class Engine:
             "mode": self.mode, "vehicles": list(self.vehicles.values()),
             "vehicle_id": self.vehicle_id, "plans": list(self.plans.values()),
             "guest": self.guest, "guest_profiles": self.guest_profiles,
-            "override": self.override, "session": self.session, "meter": self.meter,
+            "override": self.override, "manual": self.manual,
+            "session": self.session, "meter": self.meter,
             "continuous_once": self.continuous_once,
             "forecast_errors": self.errors.errors, "phase": self.fsm,
             "settings": self.settings.as_dict(), "journal": self.pipeline.journal,
@@ -573,8 +653,10 @@ class Engine:
             self.vehicle_id = next(iter(self.vehicles), None)
         for key, cls in (
             ("guest", GuestSession), ("override", Override), ("session", ChargeSession),
+            ("manual", Manual),
         ):
             setattr(self, key, from_dict(cls, data[key]) if data.get(key) else None)
+        self.end_manual()  # after a restart charging is stopped, not continued
         self.continuous_once = bool(data.get("continuous_once"))
         if data.get("meter"):
             self.meter = from_dict(EnergyMeter, data["meter"])

@@ -7,7 +7,7 @@ from datetime import timedelta
 from homeassistant.const import Platform
 
 DOMAIN = "ha_smart_charging"
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 UPDATE_INTERVAL = timedelta(seconds=10)
 FORECAST_INTERVAL = timedelta(minutes=5)
 FORECAST_RETRY = timedelta(seconds=30)

@@ -331,6 +331,8 @@ class Controller:
             return halt("safety_lockout", "safety", "acknowledge")
         if snap.charger_state.value == ChargerState.FAULT:
             return halt("charger_fault", "hardware", "wait_charger")
+        if eng.manual:
+            return self._manual(eng, d, cap, w_per_a, grid, power, now, halt)
         if d.mode is Mode.OFF:
             return halt("off", "user")
         if eng.is_connected(snap) is not True:
@@ -372,6 +374,30 @@ class Controller:
                 return halt(d.reason, "grid", "grid_retry", self.grid_block_until)
             amps = limited
         d.enable, d.current_a = True, amps
+
+    def _manual(
+        self, eng: Engine, d: ControlDecision, cap: ChargerCapabilities, w_per_a: float,
+        grid: float | None, power: float | None, now: datetime, halt: Any,
+    ) -> None:
+        """Targets of the user, within the same limits as the control."""
+        m = eng.manual
+        assert m is not None
+        if not cap.valid:
+            return halt("current_range_invalid", "raster")
+        halt("manual", "user", "manual_end", m.until)
+        d.params["manual"] = {
+            "min_a": cap.min_a, "max_a": cap.max_a, "step_a": cap.step_a}
+        if m.ending:
+            return
+        amps = cap.floor(m.current_a) or cap.min_a
+        if m.enable and eng.settings.grid_limit_w > 0:
+            limited = self._grid_limited(
+                d, cap, w_per_a, grid, power, amps, now, eng.settings)
+            if limited is None:
+                return halt(d.reason, "grid", "grid_retry", self.grid_block_until)
+            amps = limited
+        # the current can also be tested without charging
+        d.enable, d.current_a = m.enable, amps
 
     def _grid_limited(
         self, d: ControlDecision, cap: ChargerCapabilities, w_per_a: float,
@@ -560,6 +586,15 @@ class Controller:
     ) -> None:
         """Change phases only if measurement and forecast both favour it."""
         s = eng.settings
+        if m := eng.manual:
+            if m.phases and release.phase and not m.ending:
+                d.phases_target = m.phases
+            if d.phases_target != d.phases_active:
+                allowed = eng.fsm.next_allowed(snap, s, resting=True)
+                if allowed and now < allowed:
+                    d.params["phase_change_at"] = allowed
+                    d.params["phase_change_to"] = d.phases_target
+            return
         if s.phase_mode != "auto":
             d.phases_target = int(s.phase_mode)
             if d.phases_target != d.phases_active:

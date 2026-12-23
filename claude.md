@@ -31,7 +31,7 @@
 - Native Home-Assistant-Entitäten, Dienste/Aktionen und versionierte Persistenz.
 - Echte Sensoren, Fahrzeugprofile, Wallboxadapter, Regelung, Prognosen, Ladepläne, Phasenstrategie, Diagnose.
 - Eigene, hochwertig gestaltete Lovelace-Karte mit Fahrzeug-, Plan-, Prognose- und Einstellungsdialogen.
-- **Ein Knopf „Regelung aktivieren“** schließt die Inbetriebnahme ab und startet die echte Regelung. Vorher werden keine Befehle gesendet. Kein Test Lab, keine Simulation im Produkt.
+- **Ein Knopf „Regelung aktivieren“** schließt die Inbetriebnahme ab und startet die echte Regelung. Vorher werden keine Befehle gesendet, außer einzelnen Vorgaben im ausdrücklich gestarteten **Handbetrieb** (Laden, Sollstrom, Phasen; gleiche Sicherheitsprüfungen, endet mit Ladestopp). Kein Test Lab, keine Simulation im Produkt.
 
 ## 4. Ladepunkte, Fahrzeuge und Gäste
 

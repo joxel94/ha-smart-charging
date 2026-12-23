@@ -168,7 +168,8 @@
           "phase_switching": "Phase switching",
           "continuous": "Continuous charging at minimum current",
           "pv_short": "Surplus expected to be too short",
-          "min_soc": "Minimum charge"
+          "min_soc": "Minimum charge",
+          "manual": "Manual operation"
         }
       },
       "target_current": {
@@ -342,6 +343,27 @@
     },
     "no_saved_vehicle": {
       "message": "Select a saved vehicle first."
+    },
+    "manual_not_active": {
+      "message": "Manual operation is not active."
+    },
+    "safety_lockout": {
+      "message": "A safety lockout is active."
+    },
+    "charger_unavailable": {
+      "message": "The charger reports no valid values."
+    },
+    "no_vehicle": {
+      "message": "No vehicle connected."
+    },
+    "invalid_current": {
+      "message": "The current is outside the configured limits."
+    },
+    "phase_evidence_missing": {
+      "message": "Acceptance and manufacturer approval of phase switching are not documented."
+    },
+    "phase_hardware_changed": {
+      "message": "The contactor mapping changed since acceptance."
     }
   },
   "services": {
@@ -756,6 +778,48 @@
         "limit_soc": {
           "name": "Charge limit",
           "description": "Charge limit in percent."
+        }
+      }
+    },
+    "start_manual": {
+      "name": "Start manual operation",
+      "description": "Takes over the present state of the charger. Ends after 15 minutes without input.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        }
+      }
+    },
+    "set_manual": {
+      "name": "Manual operation: send target",
+      "description": "Set charging, current or phases in manual operation.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
+        },
+        "enable": {
+          "name": "Charging",
+          "description": "Enable or stop charging."
+        },
+        "current_a": {
+          "name": "Current",
+          "description": "Current limit in amperes."
+        },
+        "phases": {
+          "name": "Phases",
+          "description": "1 or 3. Only with an accepted contactor."
+        }
+      }
+    },
+    "end_manual": {
+      "name": "End manual operation",
+      "description": "Stops charging and ends manual operation.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Charge point",
+          "description": "Only needed with several charge points."
         }
       }
     }

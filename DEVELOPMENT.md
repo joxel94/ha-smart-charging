@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 22.12.2026, Version 2.1.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
+Stand 23.12.2026, Version 2.2.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
 
 | Bereich | Implementiert | Unit-getestet | In HA getestet | An Hardware geprüft |
 |---|---|---|---|---|
@@ -22,6 +22,7 @@ Stand 22.12.2026, Version 2.1.0. „In HA“ heißt: Home Assistant 2026.12.3 in
 | Phasenumschaltung | ja | ja | ja, virtuelles Schütz | **nein** |
 | Sicherheitssperre über Neustart | ja | ja | einmal beobachtet (Neustart im Phasenwechsel) | nein |
 | Regelung mit einem Knopf aktivieren und ausschalten | ja | – | ja | nein |
+| Handbetrieb (Laden, Sollstrom, Phasen) | ja | ja | ja, virtuelle Wallbox und virtuelles Schütz | **nein** |
 | Migration v1.x | ja | ja | nein | v1.x-Format nicht bekannt |
 | Karte, Dialoge | ja | – | ja, Chrome, 320 bis 1400 px, hell/dunkel | – |
 
@@ -60,7 +61,7 @@ tests/ui/run.sh e2e.mjs long  # zusätzlich Phasenwechsel während der Ladung (r
 
 `tests/integration` startet das echte Home Assistant, weil `pytest-homeassistant-custom-component` noch nicht zu 2026.12 passt.
 
-Letzter Lauf am 22.12.2026: 123 Unit-Tests, 14 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
+Letzter Lauf am 23.12.2026: 131 Unit-Tests, 15 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
 
 Die Inbetriebnahme in der Testinstanz ist mit Platzhaltern für die virtuelle Wallbox ausgefüllt und belegt nichts über echte Hardware.
 

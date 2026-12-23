@@ -180,13 +180,14 @@ export class HascBase extends HTMLElement {
   card() {
     const { view: v, t } = this, d = v.decision;
     const online = d.enable !== null && v.available;
-    const badge = v.release.control ? `<span class="badge good">${t("controlling")}</span>` : `<span class="badge warn">${t("observing")}</span>`;
+    const badge = v.manual ? `<span class="badge warn">${t("manual")}</span>` : v.release.control ? `<span class="badge good">${t("controlling")}</span>` : `<span class="badge warn">${t("observing")}</span>`;
     const s = v.session;
     return `<section class="card" aria-label="${esc(v.name)}">
       <header><span class="dot ${online ? "good" : ""}" role="img" aria-label="${t(online ? "online" : "offline")}" title="${t(online ? "online" : "offline")}"></span>
         <h2>${esc(v.name)}</h2>${badge}
         <button class="icon plain" data-open="settings" aria-label="${t("settings")}" title="${t("settings")}">${GEAR}</button></header>
-      ${v.release.control || !v.admin ? "" : `<div class="note row wrap" id="inactive"><p class="grow">${t("inactive_hint")}</p><button data-act="setup">${t("activate")} …</button></div>`}
+      ${v.manual ? `<div class="note row wrap" id="manual-note"><p class="grow"><b>${t("manual")}</b> ${this.manualState()}</p>${v.manual.ending ? "" : `<button data-act="end_manual">${t("manual_stop")}</button>`}</div>` : ""}
+      ${v.release.control || v.manual || !v.admin ? "" : `<div class="note row wrap" id="inactive"><p class="grow">${t("inactive_hint")}</p><button data-act="setup">${t("activate")} …</button></div>`}
       ${v.phase.state === "fault_lockout" ? `<div class="note bad" role="alert"><p><b>${t("p_fault_lockout")}:</b> ${t(`f_${v.phase.fault}`)}</p><button data-open="ack">${t("acknowledge")}</button></div>` : ""}
       ${this.flowBox()}${this.modeBox()}
       ${v.override ? `<div class="note row wrap"><p class="grow"><b>${t("continuous_active")}</b> ${v.override.until ? `${t("until")} ${this.time(v.override.until)}` : ""} ${v.override.limit_kwh ? `${t("until")} ${this.n(v.override.limit_kwh, 1)} kWh` : ""}</p><button data-act="cancel_override">${t("stop")}</button></div>` : ""}
@@ -535,14 +536,18 @@ export class HascBase extends HTMLElement {
   }
 
   // -- commands -------------------------------------------------------------
-  dlg_commands() {
+  liveTable() {
     const { view: v, t } = this, d = v.decision;
     const last = (types) => v.journal.filter((r) => types.includes(r.type)).at(-1);
     const row = (label, target, actual, types) => { const r = last(types); return `<tr><th scope="row">${label}</th><td class="num">${target}</td><td class="num">${actual}</td><td>${r ? `${t(`s_${r.status}`)}${r.error ? `<br><span class="muted">${esc(this.error(r.error))}</span>` : ""}` : "–"}</td></tr>`; };
     const onOff = (x) => (x == null ? "–" : t(x ? "on" : "offv"));
     const amps = (x) => (x == null ? "–" : `${this.n(x, x % 1 ? 1 : 0)} A`);
-    return [t("commands"), `<div class="box"><h3>${t("live")}</h3><table><thead><tr><th></th><th>${t("target_col")}</th><th>${t("actual_col")}</th><th>${t("filter_status")}</th></tr></thead><tbody>
-      ${row(t("enable"), onOff(d.enable), onOff(this.reading("enabled")), ["enable", "disable"])}${row(t("current"), amps(d.current_a), amps(this.reading("set_current_a")), ["set_current"])}${row(t("phase"), `${d.phases_target}P`, `${d.phases_active}P`, ["phase_request"])}</tbody></table>
+    return `<table class="live"><thead><tr><th></th><th>${t("target_col")}</th><th>${t("actual_col")}</th><th>${t("filter_status")}</th></tr></thead><tbody>
+      ${row(t("enable"), onOff(d.enable), onOff(this.reading("enabled")), ["enable", "disable"])}${row(t("current"), amps(d.current_a), amps(this.reading("set_current_a")), ["set_current"])}${row(t("phase"), `${d.phases_target}P`, `${d.phases_active}P`, ["phase_request"])}</tbody></table>`;
+  }
+  dlg_commands() {
+    const { view: v, t } = this, d = v.decision;
+    return [t("commands"), `<div class="box"><h3>${t("live")}</h3>${this.liveTable()}
       <p class="muted">${v.release.control ? t("released") : `${t("block_reason")}: ${this.error(v.release.control_reason)}`}</p><p class="muted">${t("phase_release")}: ${(v.release.phase ? t("released") : this.error(v.release.phase_reason))}</p>
       <p class="muted">${t("next")}: ${t(`n_${d.next_action.code}`)}${d.next_action.at ? ` (${this.time(d.next_action.at)})` : ""}</p></div>
       <div class="box"><h3>${t("journal")}</h3>${this.journal()}</div>`];
@@ -593,8 +598,32 @@ export class HascBase extends HTMLElement {
       ? `${v.admin ? this.form("activate_control", "c", `<p>${t("activate_hint")}</p>${checks(["limits_checked", "stop_checked", "readback_checked"])}`, "activate") : `<p class="muted">${t("admin_only")}</p>`}`
       : `<div class="row"><button class="${v.control_active ? "danger" : "primary"}" id="control" data-act="set_control" data-active="${!v.control_active}" ${off}>${t(v.control_active ? "deactivate" : "activate")}</button></div>`;
     return `<div class="box"><h3>${t("control")}</h3>
-      <p class="${v.release.control ? "muted" : "note"}">${this.error(v.release.control_reason)}</p>
-      ${v.adapter.problems.length ? `<p class="err">${t("problems")}: ${esc(v.adapter.problems.join(", "))}</p>` : ""}${button}</div>${this.phaseRelease()}`;
+      <p class="${v.release.control ? "muted" : "note"}">${v.manual ? t("manual_pause") : this.error(v.release.control_reason)}</p>
+      ${v.adapter.problems.length ? `<p class="err">${t("problems")}: ${esc(v.adapter.problems.join(", "))}</p>` : ""}${button}</div>${this.manualBox()}${this.phaseRelease()}`;
+  }
+  manualState() { const m = this.view.manual; return m.ending ? this.t("manual_ending") : this.t("manual_until", { time: this.time(m.until) }); }
+  // Single commands by hand, e.g. to check the charger before the control is activated.
+  manualBox() {
+    const { view: v, t } = this, m = v.manual, d = v.decision, off = !v.admin || this.busy ? "disabled" : "";
+    const head = `<div class="box" id="manual"><h3>${t("manual")}</h3>`;
+    if (!m) return `${head}<p>${t("manual_hint")}</p><p class="note">${t("manual_warning")}</p><div class="row"><button data-act="start_manual" ${off || (v.adapter.problems.length ? "disabled" : "")}>${t("manual_start")}</button></div></div>`;
+    const raster = d.params.manual, list = [], locked = off || (m.ending || !raster ? "disabled" : "");
+    if (raster) for (let a = raster.min_a; a <= raster.max_a + 1e-6; a += raster.step_a) list.push(+a.toFixed(3));
+    const wanted = list.filter((a) => a <= m.current_a + 1e-6).at(-1) ?? list[0] ?? "";
+    const option = (a) => `<option value="${a}" ${a === wanted ? "selected" : ""}>${this.n(a, a % 1 ? 1 : 0)} A</option>`;
+    const phase = (n) => `<button data-act="manual_phases" data-phases="${n}" aria-pressed="${(m.phases ?? d.phases_active) === n}" ${locked || (v.release.phase ? "" : "disabled")}>${t(`c_${n}`)}</button>`;
+    const lines = ["l1", "l2", "l3"].filter((l) => this.reading(`voltage_${l}`) != null || this.reading(`current_${l}`) != null)
+      .map((l) => `<span class="chip num"><span>${l.toUpperCase()}</span> ${[["voltage", "V", 0], ["current", "A", 1]].map(([k, u, n]) => [this.reading(`${k}_${l}`), u, n]).filter(([x]) => x != null).map(([x, u, n]) => `${this.n(x, n)} ${u}`).join(", ")}</span>`).join("");
+    return `${head}<p class="note">${this.manualState()}</p>
+      <div class="grid"><div class="field"><span class="lab">${t("enable")}</span><button data-act="manual_enable" data-on="${!m.enable}" class="${m.enable ? "danger" : "primary"}" ${locked}>${t(m.enable ? "k_disable" : "k_enable")}</button></div>
+        <div class="field"><label for="manual-current">${t("current")}</label><select id="manual-current" data-act="manual_current" data-value="${wanted}" ${locked}>${list.map(option).join("")}</select></div></div>
+      <div class="field"><span class="lab">${t("phase")}</span><div class="seg" role="group" aria-label="${t("phase")}">${phase(1)}${phase(3)}</div></div>
+      ${v.release.phase ? "" : `<p class="muted">${t("manual_no_phase")} ${this.error(v.release.phase_reason)}</p>`}
+      ${v.phase.state === "idle" ? "" : `<p>${t("phase_release")}: ${t(`p_${v.phase.state}`)}</p>`}
+      ${d.params.phase_change_at ? `<p>${t("k_phase_request")}: ${d.params.phase_change_to}P (${this.time(d.params.phase_change_at)})</p>` : ""}
+      ${["manual", "phase_switching"].includes(d.reason) ? "" : `<p class="note">${esc(this.reasonText(d))}</p>`}
+      ${this.liveTable()}<div class="chips"><span class="chip num"><span>${t("power")}</span> ${this.watts(this.reading("power_w"))}</span>${lines}</div>
+      <div class="row"><button data-act="end_manual" ${off || (m.ending ? "disabled" : "")}>${t("manual_stop")}</button></div></div>`;
   }
   // Only with a mapped contactor. Switching phases needs evidence of its own.
   phaseRelease() {
@@ -735,6 +764,9 @@ export class HascBase extends HTMLElement {
         this.ui.planDelete = null;
         return this.run("delete_plan", { id });
       case "setup": this.ui.tab = "chargepoint"; return this.show("settings");
+      case "manual_enable": return this.run("set_manual", { enable: el.dataset.on === "true" });
+      case "manual_phases": return this.run("set_manual", { phases: +el.dataset.phases });
+      case "manual_current": if (!(await this.run("set_manual", { current_a: +el.value }))) el.value = el.dataset.value; return;
       case "set_control": return this.run(name, { active: el.dataset.active === "true" });
       case "revoke_commissioning": return this.confirm(el) && this.run(name, { scope });
       case "mapping":

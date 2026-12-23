@@ -238,6 +238,28 @@ const parts = {
     await stored("plans.length === 1");
     await context.close();
   },
+  async manual(problems) {
+    await Promise.all([["desktop", 1100, 900, "dark"], ["narrow", 320, 700, "light"]].map(async ([name, w, h, scheme], first) => {
+      const { page, card, context } = await open("/smart-charging/laden", w, h, scheme, problems);
+      await card.locator('.actions [data-open="settings"]').click();
+      const box = card.locator("#manual");
+      if (!first) await box.locator('[data-act="start_manual"]').click();
+      await box.locator("#manual-current").waitFor();
+      await box.locator("tr", { hasText: "Ladestrom" }).waitFor();
+      const shown = await card.evaluate((host) => [host.shadowRoot.querySelector("#manual-current").value, String(host.view.manual.current_a)]);
+      assert.equal(shown[0], shown[1], "current of the manual operation");
+      await layout(card, `manual-${name}`);
+      await box.scrollIntoViewIfNeeded(); await shot(page, `manual-${name}`);
+      await close(card);
+      await layout(card, `manual-card-${name}`); await shot(page, `manual-card-${name}`);
+      if (!first) { // ending waits for a phase change left over from "flows"
+        await page.waitForTimeout(3000);
+        await card.locator('#manual-note [data-act="end_manual"]').click();
+        await card.locator("#manual-note").waitFor({ state: "detached", timeout: 90000 });
+      }
+      await context.close();
+    }));
+  },
 };
 
 const wanted = process.argv.slice(2);

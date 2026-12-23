@@ -60,7 +60,7 @@ Einige Tage mitlaufen lassen. Unter **Befehle** steht, was gesendet worden wäre
 ## 6. Regelung aktivieren
 
 1. **Andere Steuerungen abschalten.** evcc, Automationen oder die Shelly-Zeitpläne dürfen die Wallbox nicht gleichzeitig regeln.
-2. An der Wallbox prüfen: Stromgrenzen, sofortiger Ladestopp, Rückmeldungen. Beim ersten Mal danebenstehen.
+2. An der Wallbox prüfen: Stromgrenzen, sofortiger Ladestopp, Rückmeldungen. Beim ersten Mal danebenstehen. Dafür gibt es den **Handbetrieb** unter **Einstellungen → Ladepunkt**: starten, Sollstrom ändern, Laden freigeben und stoppen, jeweils Soll und Ist vergleichen, danach beenden.
 3. Auf der Karte **Regelung aktivieren** drücken, die drei Prüfungen bestätigen und noch einmal **Regelung aktivieren** drücken.
 4. Zuerst mit **Smart** und wenig Strom testen, dann **Aus** drücken und nachsehen, ob das Laden wirklich endet.
 

@@ -55,6 +55,20 @@ await card.locator('#inactive [data-act="setup"]').click();
 assert.equal(await card.locator("#control").count(), 0);
 await card.locator('form[data-form="activate_control"]').waitFor(); await shot("activate-dialog");
 assert.equal(await state("input_boolean.mock_enable"), "off");
+// manual operation: real commands before the control is activated
+await call(D, "set_mode", { mode: "off" });
+const manual = card.locator("#manual"), press = (act) => manual.locator(`[data-act="${act}"]`).click();
+await press("start_manual");
+await manual.locator("#manual-current").selectOption("10");
+await until("manual current without charging", async () => Number(await state("input_number.mock_current")) === 10 && (await state("input_boolean.mock_enable")) === "off");
+assert.equal(await manual.locator('[data-act="manual_phases"]:enabled').count(), 0);
+await press("manual_enable");
+await until("manual charging", async () => (await state("input_boolean.mock_enable")) === "on");
+await manual.locator("tr", { hasText: "Ladefreigabe" }).getByText("bestätigt").waitFor();
+await manual.scrollIntoViewIfNeeded(); await shot("manual-active");
+await press("end_manual");
+await until("manual operation stops charging and ends", async () => (await state("input_boolean.mock_enable")) === "off" && (await manual.locator('[data-act="start_manual"]').count()) === 1);
+await call(D, "set_mode", { mode: "smart" });
 for (const [form, texts] of [["activate_control", null], ["confirm_phase_commissioning", { person: "Automatischer Test", reference: "Virtuelle Wallbox", manufacturer_approval: "Mock", interlock_description: "Mock", contactor_type: "Mock" }]]) {
   if (texts) await card.locator(`details:has(form[data-form="${form}"]) > summary`).click();
   const f = card.locator(`form[data-form="${form}"]`);
@@ -105,6 +119,15 @@ await call(D, "set_mode", { mode: "fast" });
 await until("fast charging starts on three phases", async () => (await contactor(true)) && (await target(16)), 90);
 clearInterval(watch);
 assert.deepEqual(early, [], "charged on one phase before switching");
+// phase change by hand while charging, one minute after the last one
+await card.locator('.actions [data-open="settings"]').click();
+await press("start_manual");
+await manual.locator('[data-act="manual_phases"][data-phases="1"]').click();
+await until("manual change to one phase, charging goes on", async () => (await contactor(false)) && (await target(16)), 130);
+await manual.scrollIntoViewIfNeeded(); await shot("manual-phases");
+await press("end_manual");
+await page.keyboard.press("Escape");
+await until("the control takes over again", async () => (await contactor(true)) && (await target(16)), 150);
 if (process.argv[2] === "long") { // waits for the real minimum pause of five minutes
   await settings({ phase_mode: "1" });
   await until("phases changed while charging", () => contactor(false), 390);

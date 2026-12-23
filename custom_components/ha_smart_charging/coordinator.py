@@ -127,6 +127,9 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             reason = "adapter_not_verified"
         elif self.control_active:
             control, reason = True, "released"
+        # manual operation is the way to do the checks before the activation
+        if self.engine.manual and not self.adapter_problems():
+            control, reason = True, "released"
         phase, phase_reason = False, "phase_evidence_missing"
         phase_evidence = self.commissioning.get("phase")
         if self.phase_problems():

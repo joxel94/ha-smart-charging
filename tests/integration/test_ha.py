@@ -79,6 +79,31 @@ async def test_control_needs_commissioning(ha):
     assert ha.hass.states.get("input_boolean.enable").state == "off"
 
 
+async def test_manual_operation_before_the_activation(ha):
+    entry = await ha.setup_product()
+    c = entry.runtime_data
+    with pytest.raises(ServiceValidationError):
+        await ha.call("set_manual", enable=True)
+    await ha.call("start_manual")
+    assert c.release().control and not c.control_active
+    calls = device_calls(ha.hass)
+    await c.async_refresh()
+    assert not calls
+    await ha.call("set_manual", current_a=10)
+    assert float(ha.hass.states.get("input_number.current").state) == 10
+    assert ha.hass.states.get("input_boolean.enable").state == "off"
+    with pytest.raises(ServiceValidationError):
+        await ha.call("set_manual", phases=3)
+    await ha.call("set_manual", enable=True)
+    assert ha.hass.states.get("input_boolean.enable").state == "on"
+    assert ha.hass.states.get("sensor.garage_status").state == "manual"
+    await ha.call("end_manual")
+    assert ha.hass.states.get("input_boolean.enable").state == "off"
+    await c.async_refresh()
+    await c.async_refresh()
+    assert c.engine.manual is None and not c.release().control
+
+
 async def test_changed_mapping_voids_release(ha):
     entry = await ha.setup_product()
     await ha.commission()

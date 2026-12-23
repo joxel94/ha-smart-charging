@@ -924,3 +924,155 @@ def test_core_has_no_home_assistant_import():
     for path in core.glob("*.py"):
         assert "import homeassistant" not in path.read_text("utf-8")
         assert "from homeassistant" not in path.read_text("utf-8")
+
+
+def manual_plant(**settings) -> Plant:
+    """Release as in the product: before the activation only by the manual mode."""
+    p = Plant(**settings)
+    p.eng.mode = Mode.OFF
+    return p
+
+
+async def test_manual_current_without_charging_then_start_and_end():
+    p = manual_plant()
+    await p.run(20)
+    p.eng.start_manual(p.now)
+    await p.run(30)
+    assert not p.sent  # taking over changes nothing
+    p.eng.set_manual(p.now, current_a=10)
+    await p.run(20)
+    assert p.amps == 10 and p.types() == ["set_current"] and not p.enabled
+    p.eng.set_manual(p.now, enable=True)
+    await p.run(10)
+    assert p.enabled and p.d.reason == "manual"
+    p.eng.set_manual(p.now, current_a=13)
+    await p.run(10)
+    p.eng.set_manual(p.now, current_a=8)  # no pause of 30 s between single commands
+    await p.run(20)
+    assert p.amps == 8 and {r.source for r in p.sent} == {"manual"}
+    p.eng.end_manual()
+    await p.run(30)
+    assert not p.enabled and p.eng.manual is None and p.d.reason == "off"
+    with pytest.raises(EngineError, match="manual_not_active"):
+        p.eng.set_manual(p.now, enable=True)
+
+
+async def test_manual_ends_by_time_off_and_vehicle_change():
+    for end in ("time", "off", "vehicle"):
+        p = manual_plant()
+        await p.run(10)
+        p.eng.start_manual(p.now)
+        p.eng.set_manual(p.now, enable=True)
+        await p.run(60)
+        assert p.enabled
+        if end == "off":
+            p.eng.set_mode(Mode.OFF)
+        elif end == "vehicle":
+            p.eng.start_guest(p.now)
+        await p.run(900 if end == "time" else 20)
+        assert not p.enabled and p.eng.manual is None
+
+
+async def test_manual_keeps_limits():
+    p = manual_plant(max_current_a=13, grid_limit_w=5500)
+    await p.run(10)
+    p.eng.start_manual(p.now)
+    for amps in (5, 14):
+        with pytest.raises(EngineError, match="invalid_current"):
+            p.eng.set_manual(p.now, current_a=amps)
+    with pytest.raises(EngineError, match="phase_evidence_missing"):
+        p.eng.set_manual(p.now, phases=1)
+    p.eng.set_manual(p.now, enable=True, current_a=13)
+    await p.run(60)
+    assert p.amps == 7  # (5500 - 300) / 690
+
+
+async def test_manual_never_starts_again_on_its_own():
+    p = manual_plant()
+    await p.run(10)
+    p.eng.start_manual(p.now)
+    p.eng.set_manual(p.now, enable=True)
+    await p.run(30)
+    p.enabled, p.enabled_ts = False, p.now  # car full or stopped by somebody else
+    await p.run(60)
+    assert not p.enabled and p.types().count("enable") == 1
+    p.eng.set_manual(p.now, enable=True)
+    await p.run(20)
+    assert p.enabled
+    p.plugged = False
+    await p.run(20)
+    p.plugged = True
+    await p.run(60)
+    assert not p.enabled
+    p.plugged = False
+    await p.run(10)
+    with pytest.raises(EngineError, match="no_vehicle"):
+        p.eng.set_manual(p.now, enable=True)
+
+
+async def test_manual_phase_change_uses_the_safe_sequence():
+    p = manual_plant()
+    p.contactor, p.phases = False, 1
+    p.release = Release(True, "", True, "released")
+    await p.run(10)
+    p.eng.start_manual(p.now)
+    p.eng.set_manual(p.now, enable=True, current_a=8)
+    await p.run(30)
+    assert p.enabled and p.phases == 1
+    p.eng.set_manual(p.now, phases=3)
+    await p.run(150)
+    assert p.phases == 3 and p.enabled and p.amps == 8
+    assert p.types() == ["set_current", "enable", "disable", "phase_request", "enable"]
+    p.eng.set_manual(p.now, phases=1)
+    p.stuck = True
+    await p.run(200)
+    assert p.eng.fsm.locked and not p.enabled
+    with pytest.raises(EngineError, match="safety_lockout"):
+        p.eng.set_manual(p.now, enable=True)
+    p.eng.acknowledge_fault(p.now)
+    await p.run(120)
+    assert not p.enabled and p.types().count("phase_request") == 2
+
+
+async def test_manual_end_waits_for_a_running_phase_change():
+    p = manual_plant()
+    p.contactor, p.phases = False, 1
+    p.release = Release(True, "", True, "released")
+    await p.run(10)
+    p.eng.start_manual(p.now)
+    p.eng.set_manual(p.now, phases=3)
+    await p.run(20)
+    assert p.eng.fsm.busy
+    p.eng.end_manual()
+    await p.run(20)
+    assert p.eng.manual is not None
+    await p.run(120)
+    assert p.eng.manual is None and not p.eng.fsm.locked and p.phases == 3
+
+
+async def test_manual_stops_after_a_restart():
+    p = manual_plant()
+    await p.run(10)
+    p.eng.start_manual(p.now)
+    p.eng.set_manual(p.now, enable=True)
+    await p.run(30)
+    assert p.enabled
+    fresh = Engine("cp1")
+    fresh.load(json.loads(json.dumps(p.eng.dump())), p.now)
+    p.eng = fresh
+    await p.run(30)
+    assert not p.enabled and p.eng.manual is None
+
+
+async def test_manual_takes_over_commands_on_their_way():
+    p = Plant()
+    p.eng.mode = Mode.FAST
+    await p.run(40)
+    p.react = False
+    p.enabled, p.amps = False, 6.0
+    p.eng.pipeline.invalidate()
+    p.eng.pipeline.last_dispatch.clear()
+    await p.run(10)  # sent, but not read back yet
+    assert p.types()[-2:] == ["set_current", "enable"] and not p.enabled
+    p.eng.start_manual(p.now)
+    assert p.eng.manual.current_a == 16 and p.eng.manual.enable

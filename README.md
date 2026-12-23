@@ -33,12 +33,21 @@ Der Netzsensor muss mindestens alle 90 s einen Wert melden (einstellbar), sonst 
 ## Inbetriebnahme
 
 1. Prüfen, ob Messwerte und berechnete Befehle plausibel sind (Karte → **Befehle**). Gesendet wird noch nichts.
-2. Stromgrenzen, Ladestopp und Rückmeldungen an der Wallbox prüfen.
+2. Stromgrenzen, Ladestopp und Rückmeldungen an der Wallbox prüfen, am einfachsten mit dem Handbetrieb.
 3. Auf der Karte **Regelung aktivieren** drücken und die drei Prüfungen bestätigen. Ab dann wird die Wallbox geregelt.
 
 Unter **Einstellungen → Ladepunkt** schaltet derselbe Knopf die Regelung wieder aus.
 
 Ändern sich Firmware, Adapter oder Zuordnung, schaltet sich die Regelung ab, bis du sie erneut aktivierst.
+
+### Handbetrieb
+
+Unter **Einstellungen → Ladepunkt → Handbetrieb** lassen sich Laden, Sollstrom und Phasen einzeln testen, auch bevor die Regelung aktiviert ist. Die Tabelle zeigt Soll, Ist und Bestätigung, darunter stehen Leistung, Spannung und Strom je Phase.
+
+- Der Handbetrieb sendet **echte Befehle**. Andere Steuerungen wie evcc vorher abschalten. Nur Administratoren können ihn starten.
+- Der Sollstrom lässt sich ohne Laden testen. Laden braucht ein verbundenes Auto. Das Ladelimit der Karte gilt hier nicht.
+- Stromgrenzen, Netzgrenze und Sicherheitssperre gelten weiter. Phasen lassen sich erst nach der Abnahme des Schützes schalten, mit demselben sicheren Ablauf und mindestens 1 Minute Abstand.
+- Er endet mit **Handbetrieb beenden**, bei Wahl von Aus, Smart oder Schnell, bei einem Fahrzeugwechsel, nach einem Neustart oder nach 15 Minuten ohne Eingabe. Dabei wird das Laden gestoppt. Das Schütz bleibt in seiner Stellung, bis die Regelung es wieder steuert.
 
 ### Phasenumschaltung
 
@@ -98,5 +107,5 @@ Gespeicherte Daten werden beim ersten Start umgewandelt, die Originaldaten bleib
 
 - Kein Test an echter Hardware, siehe [DEVELOPMENT.md](DEVELOPMENT.md).
 - Ein Ladepunkt je Eintrag, das Fahrzeug wird von Hand gewählt.
-- Während einer Ladung liegen zwischen zwei Phasenwechseln mindestens 15 Minuten (einstellbar ab 5). Das gilt auch, wenn die Phasenzahl von Hand gewählt wird.
+- Während einer Ladung liegen zwischen zwei Phasenwechseln mindestens 15 Minuten (einstellbar ab 5). Das gilt auch bei fest gewählter Phasenzahl, nicht aber im Handbetrieb (1 Minute).
 - Prognosen und Fertigstellungszeiten sind Schätzungen, keine Zusagen.

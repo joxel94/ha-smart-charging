@@ -101,6 +101,13 @@ def _activate_control(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
     }
 
 
+def _start_manual(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
+    if c.adapter_problems():
+        raise EngineError("adapter_not_verified")
+    c.engine.snapshot = c.adapter.snapshot(c.engine.vehicle)
+    c.engine.start_manual(dt_util.utcnow())
+
+
 def _confirm_phase(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
     if c.phase_problems():
         raise EngineError("phase_hardware_missing")
@@ -191,6 +198,12 @@ ACTIONS: dict[str, Action] = {
         vol.Required("stop_checked"): TRUE,
         vol.Required("readback_checked"): TRUE,
     }, _activate_control, True),
+    "start_manual": Action({}, _start_manual, True),
+    "set_manual": Action({
+        vol.Optional("enable"): cv.boolean, vol.Optional("current_a"): _num(6, 32),
+        vol.Optional("phases"): vol.All(vol.Coerce(int), vol.In([1, 3])),
+    }, lambda c, d: c.engine.set_manual(dt_util.utcnow(), **d), True),
+    "end_manual": Action({}, lambda c, d: c.engine.end_manual()),
     "confirm_phase_commissioning": Action({
         vol.Required("person"): TEXT, vol.Required("reference"): TEXT,
         vol.Required("date"): _day,
