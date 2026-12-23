@@ -35,8 +35,11 @@ from .phase_fsm import PhaseSwitch, feedback_fresh
 from .pipeline import CommandPipeline, CommandSink
 from .planner import PlanRequest, ac_energy_kwh, next_deadline
 from .settings import Settings
+from .timers import running_timers
 from .validation import flag, is_stale, number
 
+# time in which a chosen mode may change the phases without the long waits
+QUICK_CHANGE = timedelta(minutes=5)
 GUEST_PLAN = "guest"
 MANUAL_TIME = timedelta(minutes=15)  # without input the manual operation ends
 VEHICLE_PLUG_STATES = {
@@ -103,6 +106,8 @@ class Engine:
         self.controller = Controller()
         self.pv_forecast: ForecastSeries | None = None
         self.load_forecast: ForecastSeries | None = None
+        self.last_choice: tuple[Any, ...] | None = None
+        self.quick_until: datetime | None = None
         self.forecast_problem: str | None = "forecast_missing"
         self.load_problem: str | None = "forecast_missing"
         self.soc: float | None = None
@@ -267,6 +272,7 @@ class Engine:
         self._expire(now)
         self._check_min()
         self._track_manual(now, snap)
+        self._track_choice(now)
 
         if release.control and release.phase:
             self.fsm.supervise(now, snap, self.settings)
@@ -282,8 +288,9 @@ class Engine:
                 wish = decision.phases_target
             elif self.fsm.can_request(
                 now, snap, self.settings,
-                bool(self.manual) or "phase_rest" in decision.params):
+                bool(self.manual) or self.quick or "phase_rest" in decision.params):
                 self.fsm.request(decision.phases_target, now)
+                self.quick_until = None  # only for one change
             elif not self.fsm.busy and not self.fsm.locked:
                 fresh = feedback_fresh(snap, now, self.settings.max_measurement_age_s)
                 decision.warnings.append(
@@ -313,6 +320,24 @@ class Engine:
             self.manual = None
             self.controller.reset()
         return records
+
+    def _track_choice(self, now: datetime) -> None:
+        """Another mode chosen by the user allows one phase change without long waits.
+
+        The short pause that protects the contactor still applies, and so does
+        the check whether the change is worth it.
+        """
+        choice = (self.mode, self.continuous, self.override is not None,
+                  self.settings.phase_mode)
+        if self.last_choice is not None and choice != self.last_choice:
+            self.quick_until = now + QUICK_CHANGE
+        self.last_choice = choice
+        if self.quick_until and now >= self.quick_until:
+            self.quick_until = None
+
+    @property
+    def quick(self) -> bool:
+        return self.quick_until is not None
 
     def _track_manual(self, now: datetime, snap: Snapshot) -> None:
         """Nothing in the manual operation starts charging again on its own."""
@@ -603,7 +628,9 @@ class Engine:
             else round(self.planning_soc, 1),
             "soc_limit": self.soc_limit(self.snapshot), "below_min": self.below_min,
             "car_limit": number(self.snapshot.vehicle_limit_soc),
-            "decision": self.decision, "measured": self.snapshot,
+            "decision": self.decision, "timers": running_timers(self, now),
+            "limit_forecast": self.controller.limit_forecast(self, now),
+            "measured": self.snapshot,
             "release": self.release, "phase": self.fsm,
             "settings": self.settings.as_dict(),
             "forecast": {

@@ -38,6 +38,11 @@ button.danger{color:var(--bad)}
 .stat b{display:block;font-size:1.55rem;font-weight:600;line-height:1.2}
 .stat b small{font-size:.9rem;font-weight:500;color:var(--muted)}
 .box{background:var(--card);border-radius:16px;padding:16px;display:grid;gap:12px;min-width:0}
+.timers{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.timers li{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between}
+.timers .grow{flex:1 1 200px}
+.timers .run{flex:0 0 100%;height:4px;border-radius:2px;background:var(--card2);overflow:hidden}
+.timers .run i{display:block;height:100%;background:var(--muted)}
 .bar{height:26px;border-radius:9px;background:var(--card2);position:relative;overflow:hidden}
 .bar i{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--on) 45%,var(--card2))}
 .bar.live i{background:var(--on)}

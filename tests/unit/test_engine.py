@@ -8,10 +8,17 @@ import pytest
 
 from custom_components.ha_smart_charging.core.energy import EnergySplit
 from custom_components.ha_smart_charging.core.engine import Engine, EngineError
+from custom_components.ha_smart_charging.core.forecast import SurplusSlot
+from custom_components.ha_smart_charging.core.limit_forecast import (
+    LimitForecast,
+    forecast_limit,
+)
 from custom_components.ha_smart_charging.core.models import (
     ChargePlan,
     CommandStatus,
     Mode,
+    PlanResult,
+    PlanStatus,
     Reading,
     Release,
     VehicleProfile,
@@ -952,6 +959,178 @@ async def test_mapped_interlock_without_value_blocks_the_switch():
     p.override["interlock_ok"] = Reading(None, None, "unavailable")
     await fault(p)
     assert "phase_request" not in p.types() and p.phases == 3
+
+
+async def test_mode_change_allows_one_quick_phase_change():
+    async def seconds_to_one_phase(change) -> float:
+        p = phase_plant()
+        p.pv = 500
+        p.phases, p.contactor = 1, False
+        p.eng.set_continuous("always")
+        await p.run(120)
+        p.eng.set_mode(Mode.FAST)
+        while p.phases == 1:
+            await p.run(10)
+        await p.run(60)  # only shortly on fast
+        assert p.enabled and p.phases == 3
+        start = p.now
+        change(p)
+        while p.phases == 3 and p.now - start < timedelta(minutes=30):
+            await p.run(10)
+        await p.run(120)
+        assert p.phases == 1 and p.enabled and p.eng.fsm.fault is None
+        assert not p.eng.quick
+        return (p.now - start).total_seconds() - 120
+
+    assert await seconds_to_one_phase(lambda p: p.eng.set_mode(Mode.SMART)) <= 90
+
+    def silently(p: Plant) -> None:  # the same change, but not chosen by the user
+        p.eng.set_mode(Mode.SMART)
+        p.eng.last_choice = None
+
+    assert await seconds_to_one_phase(silently) >= 700
+
+
+async def test_quick_phase_change_keeps_the_short_pause_and_expires():
+    p = phase_plant()
+    p.eng.set_mode(Mode.FAST)
+    await p.run(60)
+    p.eng.settings.update({"phase_mode": "1"})
+    while p.phases == 3:
+        await p.run(10)
+    first = p.eng.fsm.last_switch
+    p.eng.settings.update({"phase_mode": "3"})
+    while p.phases == 1:
+        await p.run(10)
+    assert timedelta(seconds=60) <= p.eng.fsm.last_switch - first <= timedelta(minutes=3)
+    await p.run(60)
+    p.eng.set_continuous("always")
+    await p.run(20)
+    assert p.eng.quick
+    await p.run(300)
+    assert not p.eng.quick
+
+
+def timer(p: Plant, code: str) -> dict | None:
+    return next((x for x in p.eng.view(p.now)["timers"] if x["code"] == code), None)
+
+
+async def test_timers_count_down_to_the_start_and_the_pause():
+    p = Plant(start_delay_s=120, stop_delay_s=180, smoothing_s=0)
+    p.pv = 9000
+    await p.run(30)
+    start = timer(p, "start_pv")
+    assert start["since"] == T0.isoformat()
+    assert start["at"] == (T0 + timedelta(seconds=120)).isoformat()
+    await p.run(150)
+    assert p.enabled and timer(p, "start_pv") is None
+    p.pv = 0
+    await p.run(30)
+    pause = timer(p, "stop_pv")
+    left = datetime.fromisoformat(pause["at"]) - p.now
+    assert timedelta(seconds=140) < left <= timedelta(seconds=170)
+    codes = [x["at"] for x in p.eng.view(p.now)["timers"]]
+    assert codes == sorted(codes)
+
+
+async def test_timers_during_a_phase_change():
+    p = voltage_plant()
+    await p.run(60)
+    p.eng.settings.update({"phase_mode": "1"})
+    seen = []
+    for _ in range(12):
+        await p.run(10)
+        seen += [x["code"] for x in p.eng.view(p.now)["timers"]]
+        if p.eng.fsm.state is PhaseState.SETTLE:
+            running = timer(p, "phase_settle")
+            assert running is None or running["latest"] is False
+    assert "phase_stop" in seen and "phase_settle" in seen
+    assert timer(p, "phase_pause")  # the next change has to wait
+
+
+async def test_timer_for_the_missing_confirmation():
+    p = Plant()
+    p.eng.set_mode(Mode.FAST)
+    p.react = False
+    await p.run(20)
+    ack = next(x for x in p.eng.view(p.now)["timers"] if x["code"] == "ack")
+    assert ack["latest"] and ack["command"] in ("enable", "set_current")
+
+
+def limit_car(p: Plant, limit: float) -> None:
+    p.eng.vehicles["car"].limit_soc = limit
+
+
+async def test_limit_time_with_continuous_charging():
+    p = Plant()
+    p.eng.set_continuous("always")
+    limit_car(p, 60)
+    await p.run(120)
+    f = p.eng.view(p.now)["limit_forecast"]
+    # 3 phases with 6 A are 4.14 kW, 10 % of 60 kWh with 90 % efficiency 6.67 kWh
+    assert p.enabled and f["basis"] == "continuous" and f["floor_w"] == 4140
+    at = datetime.fromisoformat(f["at"])
+    assert at - p.now == pytest.approx(
+        timedelta(hours=f["need_kwh"] / 4.14), abs=timedelta(minutes=2))
+    assert f["grid_kwh"] == pytest.approx(f["need_kwh"], abs=0.05)
+    end = at + timedelta(minutes=3)
+    while p.now < end:
+        await p.run(60)
+    assert p.eng.planning_soc >= 59.9 and not p.enabled
+    assert p.eng.view(p.now)["limit_forecast"] is None
+
+
+async def test_limit_time_follows_the_measured_power():
+    p = Plant()
+    p.car_efficiency = 0.85
+    p.eng.set_mode(Mode.FAST)
+    limit_car(p, 80)
+    await p.run(120)
+    f = p.eng.view(p.now)["limit_forecast"]
+    hours = (datetime.fromisoformat(f["at"]) - p.now).total_seconds() / 3600
+    assert hours == pytest.approx(f["need_kwh"] / (16 * 690 * 0.85 / 1000), rel=0.02)
+
+
+async def test_limit_time_needs_a_reason_to_charge():
+    p = Plant()
+    limit_car(p, 80)
+    await p.run(20)
+    f = p.eng.view(p.now)["limit_forecast"]  # Smart without forecast
+    assert f["at"] is None and f["until"] is None and f["problem"] == "no_forecast"
+    p.eng.pv_forecast = p.forecast(dict.fromkeys(range(-1, 73), 0.0))
+    await p.run(20)
+    f = p.eng.view(p.now)["limit_forecast"]  # no sun expected
+    assert f["at"] is None and f["until"] and f["soc_end"] == pytest.approx(50, abs=0.5)
+    p.eng.set_mode(Mode.OFF)
+    await p.run(20)
+    assert p.eng.view(p.now)["limit_forecast"] is None
+
+
+def test_limit_time_adds_plan_and_sun():
+    now = datetime(2026, 12, 23, 18, tzinfo=UTC)
+    slots = [SurplusSlot(now + timedelta(minutes=15 * i), now + timedelta(
+        minutes=15 * (i + 1)), 0, 300, 0, -300) for i in range(96)]
+    deadline = now + timedelta(hours=12)
+    plan = PlanResult("p", PlanStatus.ON_TRACK, deadline, deadline, need_kwh=10)
+
+    def run(need: float, sunny: list[float], **kw) -> LimitForecast:
+        return forecast_limit(
+            LimitForecast(80, need, "smart"), slots, sunny, max_w=11000,
+            kwh_per_pct=0.6, soc=50, **kw)
+
+    dark = [0.0] * 96
+    inside = run(10, dark, plan=plan, plan_w=10000)
+    assert deadline - timedelta(minutes=16) <= inside.at <= deadline
+    assert run(12, dark, plan=plan, plan_w=10000).at is None  # the plan ends before
+    after = run(12, [0.0] * 60 + [4000.0] * 36, plan=plan, plan_w=10000)
+    assert after.at == now + timedelta(hours=15, minutes=30)
+    boost = run(5.5, dark, boost_kwh=5.5)
+    assert boost.at == now + timedelta(minutes=30)
+    fast = LimitForecast(80, 20, "fast")
+    fast = forecast_limit(fast, slots, dark, max_w=10000, kwh_per_pct=0.6, soc=50,
+                          fast_until=now + timedelta(minutes=50))
+    assert fast.at is None
+    assert fast.soc_end == pytest.approx(50 + 10 * 5 / 6 / 0.6, abs=0.1)
 
 
 def voltage_plant(**kw) -> Plant:

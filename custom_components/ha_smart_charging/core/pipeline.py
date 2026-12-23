@@ -184,9 +184,7 @@ class CommandPipeline:
         error = self._refusal(now, intent, cap, release, locked=locked)
         last = self.last_dispatch.get(channel)
         manual = "manual" in decision.params
-        interval = settings.min_command_interval_s
-        if manual:
-            interval = min(interval, MANUAL_INTERVAL_S)
+        interval = self.interval(settings, manual)
         if (
             not stopping
             and intent.type is not CommandType.PHASE_REQUEST
@@ -216,6 +214,12 @@ class CommandPipeline:
             record.status, record.error = CommandStatus.SUPPRESSED, error
             return None
         return record
+
+    @staticmethod
+    def interval(settings: Settings, manual: bool) -> float:
+        """Shortest time between two commands of one kind."""
+        shortest = float(settings.min_command_interval_s)
+        return min(shortest, MANUAL_INTERVAL_S) if manual else shortest
 
     def _refusal(
         self,

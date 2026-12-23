@@ -91,13 +91,16 @@ export class HascBase extends HTMLElement {
     this.unsubscribe?.then((stop) => stop()).catch(() => {});
     this.unsubscribe = null;
     clearTimeout(this.retry);
+    clearInterval(this.ticker);
+    this.ticker = null;
   }
 
   connect() {
+    if (this.isConnected) this.ticker ||= setInterval(() => this.tick(), 1000);
     if (this.unsubscribe || !this.isConnected) return;
     const message = { type: `${this.domain}/subscribe` };
     if (this.config?.entry_id) message.entry_id = this.config.entry_id;
-    this.unsubscribe = this._hass.connection.subscribeMessage((view) => { this.view = view; this.missing = false; this.render(); }, message);
+    this.unsubscribe = this._hass.connection.subscribeMessage((view) => { this.view = view; this.received = performance.now(); this.missing = false; this.render(); }, message);
     this.unsubscribe.catch(() => {
       this.unsubscribe = null;
       this.missing = true;
@@ -160,6 +163,23 @@ export class HascBase extends HTMLElement {
     const minutes = Math.floor((seconds || 0) / 60);
     return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
   }
+  // Countdowns run on the clock of Home Assistant, not on that of the device.
+  serverNow() { return +new Date(this.view.now) + performance.now() - this.received; }
+  left(at) {
+    const s = Math.ceil((+new Date(at) - this.serverNow()) / 1000);
+    if (s <= 0) return this.t("any_moment");
+    if (s < 60) return `${s} s`;
+    if (s < 3600) return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} min`;
+    return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+  }
+  passed(since, at) { return Math.min(100, Math.max(0, (100 * (this.serverNow() - new Date(since))) / (new Date(at) - new Date(since)))).toFixed(1); }
+  tick() {
+    if (!this.view) return;
+    for (const el of this.shadowRoot.querySelectorAll("[data-until]")) {
+      if (el.dataset.since) el.style.width = `${this.passed(el.dataset.since, el.dataset.until)}%`;
+      else el.textContent = this.left(el.dataset.until);
+    }
+  }
   reading(name) { const r = this.view.measured[name]; return r && !r.error ? r.value : null; }
   reasonText(d) {
     const vars = { surplus: this.watts(d.surplus_w), needed: this.watts(d.params?.needed_w), grid: this.watts(d.allowed_grid_w) };
@@ -195,7 +215,7 @@ export class HascBase extends HTMLElement {
         <div class="stat"><span class="muted">${t("power")}</span><b>${this.big(this.reading("power_w"))}</b></div>
         <div class="stat"><span class="muted">${t("energy")}</span><b>${this.n(s?.kwh, 1)} <small>kWh</small></b>${s?.kwh > 0.05 ? `<span class="muted">${this.n((100 * s.pv_kwh) / s.kwh)} % ${t("solar")}${s.estimated ? `, ${t("estimated")}` : ""}</span>` : ""}</div>
         <div class="stat"><span class="muted">${t("duration")}</span><b>${this.span(s?.charging_s)} <small>h</small></b></div></div>
-      ${this.vehicleBox()}${this.planRow()}${this.statusBox()}${this.energyBox()}
+      ${this.vehicleBox()}${this.limitBox()}${this.planRow()}${this.statusBox()}${this.energyBox()}
       <div class="actions"><button data-open="plan">${t("plan")}</button><button data-open="settings">${t("settings")}</button><button data-open="why">${t("why")}</button><button data-open="commands">${t("commands")}</button></div>
       ${v.override ? "" : `<button data-open="override" ${v.mode === "off" ? "disabled" : ""}>${t("fast_until")} …</button>`}
       ${this.message && !this.open ? `<div class="toast" role="status">${esc(this.message)}</div>` : ""}
@@ -208,6 +228,27 @@ export class HascBase extends HTMLElement {
     const since = e.since ? new Date(e.since).toLocaleDateString(this.lang, { timeZone: v.timezone, day: "2-digit", month: "2-digit", year: "numeric" }) : "–";
     return `<div class="box" id="energy"><button class="plain fold" data-act="energy_menu" aria-expanded="${open}"><span>${t("energy_origin")}</span><span class="muted num">${t("this_day")}: ${this.n(e.day.pv, 1)} ${t("pv")} · ${this.n(e.day.grid, 1)} ${t("grid")} kWh</span></button>
       ${open ? `<table><thead><tr><th>kWh</th><th>${t("pv")}</th><th>${t("grid")}</th><th>${t("sun_part")}</th></tr></thead><tbody>${s ? row(t("this_session"), s.pv_kwh, Math.max(0, s.kwh - s.pv_kwh)) : ""}${row(t("this_day"), e.day.pv, e.day.grid)}${row(t("this_month"), e.month.pv, e.month.grid)}${row(t("in_total"), e.total.pv, e.total.grid)}</tbody></table><p class="muted">${t("energy_since", { date: since })}</p>` : ""}</div>`;
+  }
+  // When the charge limit is reached if everything stays as it is.
+  limitBox() {
+    const { view: v, t } = this, f = v.limit_forecast, open = !!this.ui.limitOpen;
+    if (!f) return "";
+    const days = Math.round((new Date(f.until) - new Date(v.now)) / 864e5), limit = `${this.n(f.limit_soc)} %`;
+    const when = f.at ? `<b>${t("approx")} ${this.time(f.at)}</b>` : f.until ? t("limit_not_reached", { days, soc: `${this.n(f.soc_end)} %` }) : t("limit_no_forecast");
+    const row = (label, value) => `<tr><th scope="row">${label}</th><td class="num">${value}</td></tr>`, sum = f.pv_kwh + f.grid_kwh;
+    return `<div class="box" id="limit-forecast"><button class="plain fold" data-act="limit_menu" aria-expanded="${open}"><span>${t("limit_at", { limit })}</span><span class="muted num">${when}</span></button>
+      ${open ? `<table>${f.at ? row(t("time_left"), `<span data-until="${f.at}">${this.left(f.at)}</span>`) : ""}${row(t("limit_need"), `${this.n(f.need_kwh, 1)} kWh`)}${sum > 0.05 ? row(`${t("limit_from")} ${t("pv")}`, `${this.n(f.pv_kwh, 1)} kWh`) + row(`${t("limit_from")} ${t("grid")}`, `${this.n(f.grid_kwh, 1)} kWh`) : ""}</table><p class="muted">${t(`basis_${f.basis}`, { power: this.watts(f.floor_w) })} ${f.problem ? t("limit_without_pv") : ""} ${t("limit_estimate")}</p>` : ""}</div>`;
+  }
+  timerText(x) {
+    const { t } = this, key = `tm_${x.code}`;
+    return t(has(key) ? key : `n_${x.code}`, { phases: `${x.phases}P`, command: x.command ? t(`k_${x.command}`) : "" });
+  }
+  // What the control is waiting for, the next event first.
+  timers() {
+    const { view: v, t } = this, d = v.decision, next = d.next_action, open = !next.at && next.code !== "none" && v.phase.state === "idle";
+    const rows = v.timers.map((x) => `<li><span class="grow">${this.timerText(x)}</span><span class="num"><span class="muted">${x.latest ? t("latest") : t("in")}</span> <b data-until="${x.at}">${this.left(x.at)}</b> <span class="muted">(${this.time(x.at)})</span></span>${x.since ? `<span class="run" aria-hidden="true"><i data-since="${x.since}" data-until="${x.at}" style="width:${this.passed(x.since, x.at)}%"></i></span>` : ""}</li>`).join("");
+    if (!rows && !open) return `<p class="muted">${t("no_timer")}</p>`;
+    return `<ul class="timers" aria-label="${t("next")}">${rows}${open ? `<li><span class="grow muted">${t(`n_${next.code}`)}</span><span class="muted">${t("no_time")}</span></li>` : ""}</ul>`;
   }
   modeBox() {
     const { view: v, t } = this, open = this.ui.smartMenu ?? (v.mode === "smart" && v.continuous !== "off");
@@ -276,12 +317,11 @@ export class HascBase extends HTMLElement {
     const amps = ["current_l1", "current_l2", "current_l3"].map((k) => this.reading(k)).filter((x) => x != null);
     const actual = amps.length ? Math.max(...amps) : live && this.reading("power_w") != null ? this.reading("power_w") / (v.settings.voltage_v * d.charge_phases) : live ? null : 0;
     const chip = (label, value) => `<span class="chip num"><span>${label}</span> ${value}</span>`;
-    const next = d.next_action;
     return `<div class="box"><div class="chips">
         ${chip("", `<b>${d.charge_phases}P</b>`)}${chip(t("target_current"), d.current_a == null ? t("paused") : `${this.n(d.current_a, d.current_a % 1 ? 1 : 0)} A`)}${chip(t("actual_current"), actual == null ? "–" : `${this.n(actual, 1)} A`)}
         ${chip(t("pv_share"), `${this.n(d.pv_share_pct)} % ${t(d.pv_share_source === "auto" ? "auto" : "fixed")}`)}${chip(t("grid"), grid == null ? "–" : `${this.watts(Math.abs(grid))} ${t(grid >= 0 ? "import" : "export")}`)}</div>
       <p>${esc(this.reasonText(d))}</p>
-      ${next.code !== "none" ? `<p class="muted">${t("next")}: ${t(`n_${next.code}`)}${next.at ? ` (${this.time(next.at)})` : ""}</p>` : ""}
+      <div id="timers"><p class="muted">${t("next")}</p>${this.timers()}</div>
       ${!v.release.control && d.enable !== null ? `<p class="muted">${this.error(v.release.control_reason)}</p>` : ""}
       ${d.warnings.map((w) => `<p class="note">${t(`w_${w}`)}</p>`).join("")}</div>`;
   }
@@ -487,7 +527,7 @@ export class HascBase extends HTMLElement {
     const { view: v, t } = this, d = v.decision, e = d.endtime;
     const m = (label, name, unit) => { const r = v.measured[name]; return r.error === "not_configured" ? "" : `<tr><th scope="row">${label}</th><td class="num">${r.error ? esc(r.error) : unit === "W" ? this.watts(r.value) : `${this.n(r.value, 1)} ${unit}`}</td></tr>`; };
     return [t("why_title"), `<div class="box"><h3>${t("now")}: ${v.override ? t("fast_until") : t(v.mode)}</h3><p>${esc(this.reasonText(d))}</p><p class="muted">${t("limited_by")}: ${t(`l_${d.limit}`)}</p>${d.warnings.map((w) => `<p class="note">${t(`w_${w}`)}</p>`).join("")}</div>
-      <div class="box"><h3>${t("next")}</h3><p>${t(`n_${d.next_action.code}`)}${d.next_action.at ? ` (${this.time(d.next_action.at)})` : ""}</p>${d.params.phase_change_at ? `<p>${t("k_phase_request")}: ${d.params.phase_change_to}P (${this.time(d.params.phase_change_at)})</p>` : ""}${this.phaseCompare(d)}</div>
+      <div class="box"><h3>${t("next")}</h3>${this.timers()}${this.phaseCompare(d)}</div>
       ${this.shareReason(d)}
       <div class="box"><h3>${t("measured")}</h3><table>${m(t("grid"), "grid_w", "W")}${m(t("pv"), "pv_w", "W")}${m(t("house"), "house_w", "W")}${m(t("power"), "power_w", "W")}<tr><th scope="row">${t("surplus")}</th><td class="num">${this.watts(d.surplus_w)}</td></tr></table></div>
       ${this.planSummary()}
@@ -629,7 +669,7 @@ export class HascBase extends HTMLElement {
       ${v.release.phase ? "" : `<p class="muted">${t("manual_no_phase")} ${this.error(v.release.phase_reason)}</p>`}
       ${d.warnings.includes("phase_feedback_stale") ? `<p class="note">${t("w_phase_feedback_stale")}</p>` : ""}
       ${v.phase.state === "idle" ? "" : `<p>${t("phase_release")}: ${t(`p_${v.phase.state}`)}</p>`}
-      ${d.params.phase_change_at ? `<p>${t("k_phase_request")}: ${d.params.phase_change_to}P (${this.time(d.params.phase_change_at)})</p>` : ""}
+      ${this.timers()}
       ${["manual", "phase_switching"].includes(d.reason) ? "" : `<p class="note">${esc(this.reasonText(d))}</p>`}
       ${this.liveTable()}<div class="chips"><span class="chip num"><span>${t("power")}</span> ${this.watts(this.reading("power_w"))}</span>${lines}</div>
       <div class="row"><button data-act="end_manual" ${off || (m.ending ? "disabled" : "")}>${t("manual_stop")}</button></div></div>`;
@@ -730,6 +770,7 @@ export class HascBase extends HTMLElement {
       case "tab": this.ui.tab = el.dataset.tab; this.ui.seq++; return this.render();
       case "filter": this.ui[el.dataset.key] = el.value; return this.render();
       case "set_mode": return this.run("set_mode", { mode });
+      case "limit_menu": this.ui.limitOpen = !this.ui.limitOpen; return this.render();
       case "energy_menu": this.ui.energy = !this.ui.energy; return this.render();
       case "smart_menu": this.ui.smartMenu = el.getAttribute("aria-expanded") !== "true"; return this.render();
       case "set_continuous":

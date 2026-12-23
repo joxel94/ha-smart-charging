@@ -1,4 +1,4 @@
-// Start with tests/ui/run.sh e2e.mjs [long], which puts the instance back afterwards.
+// Start with tests/ui/run.sh e2e.mjs, which puts the instance back afterwards.
 // End-to-end: real Home Assistant, real adapter and sink, virtual wallbox (about a minute).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -128,6 +128,7 @@ await settings({ phase_mode: "auto" });
 const early = [];
 const watch = setInterval(async () => { if ((await state("input_boolean.mock_enable")) === "on" && (await contactor(false))) early.push(Date.now()); }, 700);
 await call(D, "set_mode", { mode: "fast" });
+await until("a countdown runs during the change", () => card.evaluate((host) => host.view.timers.some((x) => x.code.startsWith("phase_")) && host.shadowRoot.querySelectorAll("#timers [data-until]").length > 0), 60);
 await until("fast charging starts on three phases", async () => (await contactor(true)) && (await target(16)), 90);
 clearInterval(watch);
 assert.deepEqual(early, [], "charged on one phase before switching");
@@ -143,11 +144,16 @@ await until("the control takes over again", async () => (await contactor(true)) 
 const mixed = await charged(); // charged with too little sun in between
 assert(mixed.pv >= sunny.pv && mixed.grid > sunny.grid + 0.02, `charged energy: ${JSON.stringify([sunny, mixed])}`);
 console.log("ok   energy from the grid is counted, both kept after the restart");
-if (process.argv[2] === "long") { // waits for the real minimum pause of five minutes
-  await settings({ phase_mode: "1" });
-  await until("phases changed while charging", () => contactor(false), 390);
-  await until("charging resumed on one phase", () => target(16), 90);
-}
+// only shortly on fast: a mode chosen by the user does not wait for the long pauses (5 min here)
+await call("select", "select_option", { entity_id: "select.garage_virtuell_dauerhaft_laden_smart", option: "once" });
+await call(D, "set_mode", { mode: "smart" });
+await until("back to one phase soon after leaving fast", async () => (await contactor(false)) && (await target(6)), 150);
+await card.locator('#limit-forecast [data-act="limit_menu"]').click();
+const eta = await card.evaluate((host) => host.view.limit_forecast);
+assert(eta.basis === "continuous" && eta.at && eta.floor_w > 1000 && eta.floor_w < 1500, JSON.stringify(eta));
+await card.locator("#limit-forecast td [data-until]", { hasText: /^\d+ h \d+ min$/ }).waitFor();
+await card.locator("#limit-forecast").scrollIntoViewIfNeeded(); await shot("limit-forecast");
+console.log(`ok   time of the charge limit: ${eta.at}, ${eta.need_kwh} kWh`);
 await browser.close();
 await call("input_number", "set_value", { entity_id: "input_number.mock_pv", value: 7000 });
 await settings({ start_delay_s: 120, stop_delay_s: 180, smoothing_s: 30, phase_settle_s: 30, min_command_interval_s: 30, phase_min_interval_s: 900, phase_idle_delay_s: 120, phase_mode: "auto" });

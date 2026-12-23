@@ -133,7 +133,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 - Ruhestellung ist einphasig: Nach Ladeende (auch wenn das Auto selbst beendet) wird im Automatikbetrieb nach kurzer Zeit stromlos auf 1P geschaltet (Vorschlag 2 min).
 - Vor jedem Ladestart zuerst die passende Phasenzahl wählen, dann freigeben. Ohne laufende Ladung genügt 1 min zwischen zwei Wechseln.
 - Während einer Ladung Hoch- und Herunterschalten nur, wenn Messwert **und** Prognose für die nächste Stunde einen Vorteil ergeben (PV-Energie minus Netzenergie), der die Umschaltung lohnt.
-- Auto-Strategie bewertet erwartete PV-Überschussdauer, Energiegewinn, Ladeplan, Umschaltkosten, Mindesthaltezeiten (Vorschlag 10 min hoch, 5 min runter, 15 min zwischen Wechseln).
+- Auto-Strategie bewertet erwartete PV-Überschussdauer, Energiegewinn, Ladeplan, Umschaltkosten, Mindesthaltezeiten (Vorschlag 10 min hoch, 5 min runter, 15 min zwischen Wechseln). Wählt der Nutzer Betriebsart, Dauerhaft laden oder Phasenwahl neu, gelten für einen Wechsel innerhalb von 5 min nur die kurze Pause (1 min) und die Prüfung des Vorteils.
 - Externe Umschaltung über Shelly + Schütz für L2/L3; L1 bleibt wie beschrieben angeschlossen.
 - Zustände: `IDLE`, `STOP_REQUESTED`, `WAIT_STOP`, `VERIFY_HARDWARE_SAFE`, `SWITCH_CONTACTOR`, `VERIFY_CONTACTOR`, `SETTLE`, `RESUME`, `FAULT_LOCKOUT`.
 - Ladefreigabe aus, Stop bestätigen, geeignete Schützstellungsrückmeldung und, falls zugeordnet, die externe Verriegelung prüfen, erst dann Schützbefehl; danach Stellung und Phasenspannungen plausibilisieren, Sicherheitswartezeit und erneute Ladefreigabe.
@@ -159,7 +159,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 3. **Kennzahlenzeile:** Ladeleistung, Session-kWh, Ladedauer. Aufklappbar darunter: geladene Energie aus PV und Netz für diese Ladung, heute, Monat und insgesamt.
 4. **Fahrzeugbereich:** Fahrzeug-Selector mit gespeicherten Autos und `Gast laden`, Name, SOC/Limit, Ladefortschrittsbalken (nur bei verifiziertem SOC), optional Reichweite.
 5. **Planzeile:** Ziel-SOC oder Gast-kWh, Abfahrt/Endzeit, prognostizierte Fertigstellung, Status `im Plan | gefährdet | nicht erreichbar`.
-6. **Regelstatus:** `1P/3P`, Sollstrom A, tatsächlicher Strom A, PV-Anteil %, Netzleistung, Erklärung in einem Satz, nächste Aktion.
+6. **Regelstatus:** `1P/3P`, Sollstrom A, tatsächlicher Strom A, PV-Anteil %, Netzleistung, Erklärung in einem Satz, laufende Wartezeiten mit Countdown (nächstes Ereignis zuerst) oder worauf ohne feste Zeit gewartet wird. Darüber die voraussichtliche Uhrzeit, zu der das Ladelimit erreicht ist, aufklappbar mit fehlender Energie nach PV und Netz.
 7. **Aktionen:** `Ladeplan`, `Einstellungen`, `Warum?`, `Befehle`.
 
 ### 10.3 Ladeplan-Dialog

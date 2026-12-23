@@ -57,7 +57,7 @@ def next_deadline(plan: ChargePlan, now: datetime, tz: ZoneInfo) -> datetime | N
     return deadline if deadline > now else None
 
 
-def _pv_powers(
+def pv_powers(
     slots: list[SurplusSlot],
     share: float,
     options: list[tuple[float, ChargerCapabilities]],
@@ -168,7 +168,7 @@ def compute_plan(
         begin = min(deadline, now + timedelta(hours=boost_kwh * 1000 / p_max))
         slots = _split(slots, begin)
         result.boost_kwh, result.boost_end = round(boost_kwh, 2), begin
-    powers = _pv_powers(
+    powers = pv_powers(
         slots, share, pv_options or [(w_per_a, cap)], p_plan, reserve_w)
     powers = [p_max if s.start < begin else p
               for s, p in zip(slots, powers, strict=True)]

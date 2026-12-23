@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 23.12.2026, Version 2.5.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
+Stand 23.12.2026, Version 2.6.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
 
 | Bereich | Implementiert | Unit-getestet | In HA getestet | An Hardware geprüft |
 |---|---|---|---|---|
@@ -13,6 +13,7 @@ Stand 23.12.2026, Version 2.5.0. „In HA“ heißt: Home Assistant 2026.12.3 in
 | Mindestladung pro Fahrzeug, auch im Ladeplan | ja | ja | ja, virtuelle Wallbox | nein |
 | Geladene Energie nach PV und Netz (Tag, Monat, gesamt) | ja | ja | ja | nein |
 | Automatischer PV-Anteil (höchster Anteil ohne Netzladefenster) | ja | ja | Anzeige und Berechnung, nicht über einen ganzen Tag | nein |
+| Countdown der laufenden Wartezeiten, Uhrzeit für das Ladelimit | ja | ja | ja | nein |
 | Ladepläne, Sommerzeit, Netzstart | ja | ja | Berechnung ja, Netzladen bis zum Ziel nur im Unit-Test | nein |
 | Endzeitregler 15/16 A | ja | ja | nur im Unit-Test | nein |
 | Fahrzeuge und Gäste | ja | ja | ja | nein |
@@ -57,14 +58,13 @@ tests/fast.sh
 cd tests/ui && npm ci         # einmalig, nutzt das installierte Chrome
 tests/ui/run.sh ui.mjs        # Layout und Bedienung gegen die Docker-Instanz
 tests/ui/run.sh e2e.mjs       # Regelkette mit virtueller Wallbox, startet HA neu
-tests/ui/run.sh e2e.mjs long  # zusätzlich Phasenwechsel während der Ladung (rund 10 min)
 ```
 
 `run.sh` sichert Pläne, Einstellungen und Eingaben der Testinstanz und stellt sie danach wieder her.
 
 `tests/integration` startet das echte Home Assistant, weil `pytest-homeassistant-custom-component` noch nicht zu 2026.12 passt.
 
-Letzter Lauf am 23.12.2026: 136 Unit-Tests, 17 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
+Letzter Lauf am 23.12.2026: 156 Unit-Tests, 19 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
 
 Die Inbetriebnahme in der Testinstanz ist mit Platzhaltern für die virtuelle Wallbox ausgefüllt und belegt nichts über echte Hardware.
 

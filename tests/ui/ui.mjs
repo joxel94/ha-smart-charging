@@ -105,6 +105,21 @@ const parts = {
       });
       await page.waitForTimeout(800);
       await layout(card, name); await shot(page, `${name}-card`);
+      // countdowns and the time of the charge limit, with the longest texts at once
+      await card.evaluate((host) => {
+        const at = (s) => new Date(+new Date(host.view.now) + s * 1000).toISOString();
+        host.ui.limitOpen = true;
+        host.received = performance.now();
+        host.view.timers = [["ack", 25, true, { command: "set_current" }], ["phase_verify", 55, true], ["phase_change", 290, false, { phases: 1 }], ["phase_pause", 850], ["grid_start", 40000]].map(([code, s, latest = false, extra = {}]) => ({ code, at: at(s), since: at(-60), latest, ...extra }));
+        host.view.limit_forecast = { limit_soc: 80, need_kwh: 12.4, basis: "continuous", at: at(31000), until: at(259200), soc_end: null, pv_kwh: 2.1, grid_kwh: 10.3, floor_w: 1380, problem: "no_forecast" };
+        host.render();
+      });
+      assert.deepEqual(await measure(card), [], `${name}: timers`);
+      const first = card.locator("#timers b").first(), before = await first.innerText();
+      assert.match(before, /^2\d s$/);
+      await page.waitForFunction(([host, text]) => host.shadowRoot.querySelector("#timers b").textContent !== text, [await card.elementHandle(), before], { timeout: 3000 });
+      await card.locator("#limit-forecast").scrollIntoViewIfNeeded(); await shot(page, `${name}-timers`);
+      await card.evaluate((host) => { host.ui.limitOpen = false; });
       // charged energy by origin: collapsed at first, then four rows that add up
       const energy = card.locator("#energy"), toggle = energy.locator("button");
       assert.equal(await energy.locator("table").count(), 0);

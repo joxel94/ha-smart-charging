@@ -49,6 +49,12 @@ Unter **Einstellungen → Ladepunkt → Handbetrieb** lassen sich Laden, Sollstr
 - Stromgrenzen, Netzgrenze und Sicherheitssperre gelten weiter. Phasen lassen sich erst nach der Abnahme des Schützes schalten, mit demselben sicheren Ablauf und mindestens 1 Minute Abstand.
 - Er endet mit **Handbetrieb beenden**, bei Wahl von Aus, Smart oder Schnell, bei einem Fahrzeugwechsel, nach einem Neustart oder nach 15 Minuten ohne Eingabe. Dabei wird das Laden gestoppt. Das Schütz bleibt in seiner Stellung, bis die Regelung es wieder steuert.
 
+### Wartezeiten und Ladelimit
+
+- **Als Nächstes** zählt jede laufende Wartezeit herunter, das nächste Ereignis zuerst: Start und Pause beim PV-Laden, Phasenwechsel, Mindestabstände, Bestätigungen der Wallbox. „Spätestens“ heißt, dass es auch früher weitergehen kann.
+- **Nach einem Wechsel** von Betriebsart, Dauerhaft laden oder Phasenwahl darf die Phasenzahl einmal ohne die langen Wartezeiten wechseln. Es bleiben die kurze Pause von 1 Minute zwischen zwei Schaltungen, die Prüfung, ob sich der Wechsel lohnt, und die ganze Schrittkette mit Ladestopp und Rückmeldung.
+- **Ladelimit erreicht** zeigt die voraussichtliche Uhrzeit, wenn alles so bleibt. Die Rechnung nutzt Betriebsart, Dauerhaft laden, Ladeplan, PV-Prognose und die gemessene Ladeleistung. Tage nach dem Ende der Prognose werden wie der Vortag angenommen. Für Gäste und ohne Ladestand gibt es keine Angabe.
+
 ### Phasenumschaltung
 
 L2/L3 schaltet ein externes Schütz über einen eigenen Shelly. Voraussetzungen sind die Prüfung durch eine Elektrofachkraft und eine Rückmeldung der Schützstellung. Sie kommt von einem Hilfskontakt oder, wenn keiner zugeordnet ist, aus den Spannungen L2 und L3 der Wallbox: ab 180 V auf beiden gilt 3-phasig, bis 50 V auf beiden 1-phasig, alles andere sperrt. Die Spannungen dürfen nicht älter als das maximale Messwertalter sein und müssen nach dem Schalten neu gemessen sein. Ein Hilfskontakt ist die bessere Wahl, weil sich beide Signale dann gegenseitig prüfen. Dazu kommt eine dokumentierte Abnahme. Eine unabhängige elektrische Verriegelung ist optional und empfohlen: Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie schützt nur die Software vor dem Schalten unter Last, indem sie vorher den Ladestopp prüft. **Sie ersetzt keine Schutzeinrichtung.** Shelly hat das externe Schalten von L2/L3 nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme bleibt die Stromregelung mit fester Phasenzahl nutzbar.

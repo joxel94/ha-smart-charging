@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from .endtime import EndTimeRegulator
 from .forecast import SurplusSlot, surplus_slots
+from .limit_forecast import HORIZON, LimitForecast, forecast_limit
 from .models import (
     ChargerState,
     ControlDecision,
@@ -21,7 +22,13 @@ from .models import (
     Snapshot,
 )
 from .phase_fsm import feedback_phases
-from .planner import PlanRequest, compute_plan, fill_like_yesterday
+from .planner import (
+    PlanRequest,
+    ac_energy_kwh,
+    compute_plan,
+    fill_like_yesterday,
+    pv_powers,
+)
 from .surplus import SurplusRegulator, available_surplus, pv_current
 from .validation import ChargerCapabilities, flag, number
 
@@ -284,6 +291,66 @@ class Controller:
             }
         d.pv_share_pct, d.pv_share_source = float(old["pct"]), "auto"
         d.params["auto_share"] = old["info"]
+
+    def limit_forecast(self, eng: Engine, now: datetime) -> LimitForecast | None:
+        """Expected time of the charge limit with the present mode, only shown."""
+        if (d := eng.decision) is None:
+            return None
+        snap, release = eng.snapshot, eng.release
+        s, vehicle, soc = eng.settings, eng.vehicle, eng.planning_soc
+        limit = eng.soc_limit(snap)
+        if (vehicle is None or eng.guest or soc is None or soc >= limit or eng.manual
+                or self.limit_latched or (d.mode is Mode.OFF and not eng.override)
+                or d.enable is None or eng.fsm.locked
+                or snap.charger_state.value == ChargerState.FAULT
+                or eng.is_connected(snap) is not True):
+            return None
+        vehicle_phases, vehicle_a, vehicle_w = eng.vehicle_limits()
+        both = release.phase and s.phase_mode == "auto" and vehicle_phases >= 2
+        fixed = d.charge_phases
+        if release.phase and s.phase_mode != "auto":
+            fixed = min(int(s.phase_mode), vehicle_phases)
+        options = []
+        for count in (1, min(3, vehicle_phases)) if both else (fixed,):
+            watts = float(s.voltage_v) * count
+            options.append((watts, ChargerCapabilities.build(
+                s, snap, _vehicle_amps(vehicle_a, vehicle_w, watts))))
+        if not all(cap.valid for _, cap in options):
+            return None
+        # many cars draw a little less than the current allows
+        power, amps = number(snap.power_w), number(snap.set_current_a)
+        charging = snap.charger_state.value == ChargerState.CHARGING
+        ratio, present = 1.0, None
+        if charging and power and amps and power > 500:
+            ratio = min(1.05, max(0.7, power / (amps * s.voltage_v * d.charge_phases)))
+            present = power
+        w_per_a, cap = options[-1]
+        fast = eng.override is not None or d.mode is Mode.FAST
+        basis = "fast" if fast else "continuous" if eng.continuous else "smart"
+        floor = min(w * c.min_a for w, c in options) if eng.continuous else 0.0
+        per_pct = ac_energy_kwh(1, 0, vehicle.capacity_kwh, vehicle.efficiency)
+        result = LimitForecast(
+            limit, (limit - soc) * per_pct, basis, floor_w=round(floor * ratio),
+            problem=None if eng.forecast_ok else "no_forecast")
+        plan = d.plan if d.plan and d.plan.status in (
+            PlanStatus.ON_TRACK, PlanStatus.AT_RISK, PlanStatus.UNREACHABLE) else None
+        if basis == "smart" and not eng.forecast_ok and not plan and not eng.below_min:
+            return result  # charging depends on the sun alone
+        slots = fill_like_yesterday(self._slots(eng, now, now + HORIZON))
+        sunny = pv_powers(
+            slots, d.pv_share_pct / 100, options, vehicle_w, s.grid_reserve_w)
+        override = eng.override
+        fast_kwh = None
+        if override and override.limit_kwh:
+            fast_kwh = override.limit_kwh + override.start_kwh - eng.meter.total_kwh
+        return forecast_limit(
+            result, slots, [w * ratio for w in sunny],
+            max_w=min(cap.max_a * w_per_a, vehicle_w) * ratio, kwh_per_pct=per_pct,
+            soc=soc, boost_kwh=eng.boost_kwh(),
+            fast_until=override.until if override else None, fast_kwh=fast_kwh,
+            plan=plan, present_w=present,
+            plan_w=min((plan.plan_current_a or cap.max_a) * w_per_a, vehicle_w) * ratio
+            if plan else 0.0)
 
     # -- decision ---------------------------------------------------------
 
@@ -658,8 +725,8 @@ class Controller:
         ):
             if since is None:
                 continue
-            at = since + timedelta(seconds=delay)
-            if allowed := eng.fsm.next_allowed(snap, s):
+            at = since if eng.quick else since + timedelta(seconds=delay)
+            if allowed := eng.fsm.next_allowed(snap, s, eng.quick):
                 at = max(at, allowed)
             if now >= at:
                 d.phases_target = target
@@ -680,7 +747,7 @@ class Controller:
         if not (d.enable is True and flag(snap.enabled) is False):
             return False
         d.phases_target = target
-        allowed = eng.fsm.next_allowed(snap, eng.settings)
+        allowed = eng.fsm.next_allowed(snap, eng.settings, eng.quick)
         if allowed and now < allowed and eng.release.control:
             d.phases_target = d.phases_active
             d.enable, d.current_a = False, None
