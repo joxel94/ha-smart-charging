@@ -207,7 +207,6 @@ ACTIONS: dict[str, Action] = {
     "confirm_phase_commissioning": Action({
         vol.Required("person"): TEXT, vol.Required("reference"): TEXT,
         vol.Required("date"): _day,
-        vol.Required("manufacturer_approval"): TEXT,
         vol.Required("interlock_description"): TEXT,
         vol.Required("contactor_type"): TEXT,
         vol.Required("interlock_checked"): TRUE,

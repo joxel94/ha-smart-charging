@@ -360,7 +360,7 @@
       "message": "The current is outside the configured limits."
     },
     "phase_evidence_missing": {
-      "message": "Acceptance and manufacturer approval of phase switching are not documented."
+      "message": "Acceptance of phase switching is not documented."
     },
     "phase_hardware_changed": {
       "message": "The contactor mapping changed since acceptance."
@@ -720,10 +720,6 @@
         "interlock_description": {
           "name": "Electrical interlock",
           "description": "Electrical interlock."
-        },
-        "manufacturer_approval": {
-          "name": "Manufacturer approval",
-          "description": "Manufacturer approval."
         },
         "neutral_not_switched": {
           "name": "N/PE are not switched",

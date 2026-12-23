@@ -52,6 +52,20 @@ async def test_setup_entities_and_observation_mode(ha):
     json.dumps(view)
 
 
+async def test_abandoned_setup_does_not_block_a_new_one(ha):
+    charger = {"charger_enable": "input_boolean.enable",
+               "charger_current": "input_number.current",
+               "charger_state": "input_select.state", "charger_power": "sensor.wallbox"}
+    start = {"name": "Alt", "adapter": "generic"}
+    left = await ha.flow("ha_smart_charging", start, charger)
+    assert left["step_id"] == "grid"
+    await ha.setup_product()
+    assert not ha.hass.config_entries.flow.async_progress()
+    again = await ha.flow("ha_smart_charging", start, charger)
+    assert again["type"] == "abort" and again["reason"] == "already_configured"
+    assert len(ha.hass.config_entries.async_entries("ha_smart_charging")) == 1
+
+
 async def test_control_needs_commissioning(ha):
     entry = await ha.setup_product()
     with pytest.raises(ServiceValidationError):
@@ -124,7 +138,7 @@ async def test_phase_release_needs_independent_signals(ha):
     entry = await ha.setup_product()
     evidence = {
         "person": "Elektriker", "reference": "Mock", "date": "2026-12-22",
-        "manufacturer_approval": "Mock", "interlock_description": "Mock",
+        "interlock_description": "Mock",
         "contactor_type": "Mock", "interlock_checked": True, "feedback_checked": True,
         "neutral_not_switched": True}
     with pytest.raises(ServiceValidationError):

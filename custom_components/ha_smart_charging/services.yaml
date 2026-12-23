@@ -353,10 +353,6 @@ confirm_phase_commissioning:
       required: true
       selector:
         text:
-    manufacturer_approval:
-      required: true
-      selector:
-        text:
     neutral_not_switched:
       required: true
       selector:

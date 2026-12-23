@@ -11,7 +11,7 @@
 2. Diese Spezifikation ist maßgeblich; widersprechende ältere Versionen v1.x werden ersetzt.
 3. Implementiere die **echte Home-Assistant-Komponente**, inklusive produktivem Wallboxadapter, Konfigurationsfluss, Entitäten, Planung, Prognosen und Lovelace-Karte. Hardwareabhängige Funktionen bis zur Verifikation sicher sperren.
 4. Keine hartcodierten Entity-IDs, kein MQTT-Zwang, keine separate Datenbank, kein eigener Hintergrundserver, keine Hausbatterie- und Strompreisoptimierung.
-5. Die Hardware-Sicherheitsfunktion kann nicht durch Home Assistant ersetzt werden. Vor realer externer Phasenumschaltung sind Herstellerfreigabe und elektrische Abnahme erforderlich.
+5. Die Hardware-Sicherheitsfunktion kann nicht durch Home Assistant ersetzt werden. Vor realer externer Phasenumschaltung ist die elektrische Abnahme erforderlich. Eine Herstellerfreigabe wird nicht verlangt.
 6. Fortschritt in `DEVELOPMENT.md` mit den Stufen **implementiert / Unit-getestet / in HA getestet / an Hardware geprüft** dokumentieren. Nicht vorzeitig „fertig“ melden.
 7. Alle neuen UI-Funktionen mit realen Backend-Entitäten/Aktionen verbinden, keine Attrappen oder rein kosmetischen Schalter.
 
@@ -137,7 +137,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 - Externe Umschaltung über Shelly + Schütz für L2/L3; L1 bleibt wie beschrieben angeschlossen.
 - Zustände: `IDLE`, `STOP_REQUESTED`, `WAIT_STOP`, `VERIFY_HARDWARE_SAFE`, `SWITCH_CONTACTOR`, `VERIFY_CONTACTOR`, `SETTLE`, `RESUME`, `FAULT_LOCKOUT`.
 - Ladefreigabe aus, Stop bestätigen, sicherheitsgerichtete externe Verriegelung und geeignete Schützstellungsrückmeldung prüfen, erst dann Schützbefehl; danach Stellung und Phasenspannungen plausibilisieren, Sicherheitswartezeit und erneute Ladefreigabe.
-- **Keine reale automatische Phasenumschaltung ohne dokumentierte Herstellerfreigabe, Elektrofachkraftprüfung, unabhängige elektrische Verriegelung und echte Schützrückmeldung.** 0 W und Phasenspannungen allein genügen nicht. N/PE dürfen nicht als Schaltphasen behandelt werden.
+- **Keine reale automatische Phasenumschaltung ohne dokumentierte Elektrofachkraftprüfung, unabhängige elektrische Verriegelung und echte Schützrückmeldung.** 0 W und Phasenspannungen allein genügen nicht. N/PE dürfen nicht als Schaltphasen behandelt werden.
 - Fehlende/stale Messwerte, Kommunikationsverlust, falsche Rückmeldung, Restart während Wechsel → keine ungesicherte Freigabe, persistente Fehlersperre, manuelle Quittierung nach Prüfung.
 - Produktive Ladestromregelung bei fester, verifizierter Phase soll unabhängig davon nutzbar sein, sofern alle übrigen Voraussetzungen erfüllt sind.
 
@@ -263,7 +263,7 @@ LICENSE
 ## 14. Offene Hardwarefragen (nicht durch den Agenten erfinden)
 
 - Exakte TopAC-Firmware, lokale API/HA-Entitäten, Schreib-/Lesesemantik, Phasentelemetrie und zulässige externe Phasenumschaltung.
-- Externer Shelly, Schütztyp, Verdrahtung, geeignete Hilfskontakte, unabhängige elektrische Verriegelung, elektrische Abnahme und Herstellerfreigabe.
+- Externer Shelly, Schütztyp, Verdrahtung, geeignete Hilfskontakte, unabhängige elektrische Verriegelung und elektrische Abnahme.
 - Netzsensor, PV-Gesamtleistung, Fahrzeug-SOC-Quellen und tatsächliche Limits.
 - „Regelung aktivieren“ verlangt einmalig die Bestätigung der Prüfungen an der Wallbox. Die Phasenumschaltung braucht zusätzlich ihre eigene Abnahme.
 

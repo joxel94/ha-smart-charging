@@ -144,7 +144,9 @@ class SmartChargingConfigFlow(_MappingSteps, ConfigFlow, domain=DOMAIN):  # type
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            await self.async_set_unique_id(user_input["charger_enable"])
+            # an abandoned dialog must not block a new one; finishing one ends the others
+            await self.async_set_unique_id(
+                user_input["charger_enable"], raise_on_progress=False)
             self._abort_if_unique_id_configured()
             self._data[CONF_ENTITIES] = user_input
             return await self.async_step_grid()

@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 23.12.2026, Version 2.2.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
+Stand 23.12.2026, Version 2.2.1. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
 
 | Bereich | Implementiert | Unit-getestet | In HA getestet | An Hardware geprüft |
 |---|---|---|---|---|
@@ -37,7 +37,7 @@ Die öffentliche Shelly-Dokumentation nennt das Gerät nicht. Grundlage ist der 
 - Wird ein neuer Strom auch bei gestopptem Laden zurückgemeldet?
 - Setzt `energy_charge` je Ladevorgang auf null zurück?
 - Wie oft meldet sie Leistung bei konstantem Wert? Ab 90 s gilt der Wert als veraltet. Meldet sie 0 W nach Ladeende nicht regelmäßig, bleibt das Zurückschalten auf eine Phase aus.
-- Verträgt sie das externe Schalten von L2/L3? Herstellerfreigabe fehlt.
+- Verträgt sie das externe Schalten von L2/L3? Von Shelly nicht bestätigt, die Software verlangt dafür keinen Nachweis.
 - Schütztyp, Hilfskontakt, elektrische Verriegelung und Abnahme.
 
 ## Architektur

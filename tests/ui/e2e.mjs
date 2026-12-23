@@ -69,7 +69,7 @@ await manual.scrollIntoViewIfNeeded(); await shot("manual-active");
 await press("end_manual");
 await until("manual operation stops charging and ends", async () => (await state("input_boolean.mock_enable")) === "off" && (await manual.locator('[data-act="start_manual"]').count()) === 1);
 await call(D, "set_mode", { mode: "smart" });
-for (const [form, texts] of [["activate_control", null], ["confirm_phase_commissioning", { person: "Automatischer Test", reference: "Virtuelle Wallbox", manufacturer_approval: "Mock", interlock_description: "Mock", contactor_type: "Mock" }]]) {
+for (const [form, texts] of [["activate_control", null], ["confirm_phase_commissioning", { person: "Automatischer Test", reference: "Virtuelle Wallbox", interlock_description: "Mock", contactor_type: "Mock" }]]) {
   if (texts) await card.locator(`details:has(form[data-form="${form}"]) > summary`).click();
   const f = card.locator(`form[data-form="${form}"]`);
   for (const [k, v] of Object.entries(texts || {})) await f.locator(`[name="${k}"]`).fill(v);

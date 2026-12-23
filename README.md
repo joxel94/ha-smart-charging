@@ -51,7 +51,7 @@ Unter **Einstellungen → Ladepunkt → Handbetrieb** lassen sich Laden, Sollstr
 
 ### Phasenumschaltung
 
-L2/L3 schaltet ein externes Schütz über einen eigenen Shelly. Voraussetzungen sind Herstellerfreigabe, Prüfung durch eine Elektrofachkraft, eine unabhängige elektrische Verriegelung und eine echte Schützrückmeldung. Die Software verlangt dafür drei verschiedene Entitäten und eine dokumentierte Abnahme. **Sie ersetzt keine Schutzeinrichtung.** Ohne Freigabe bleibt die Stromregelung mit fester Phasenzahl nutzbar.
+L2/L3 schaltet ein externes Schütz über einen eigenen Shelly. Voraussetzungen sind die Prüfung durch eine Elektrofachkraft, eine unabhängige elektrische Verriegelung und eine echte Schützrückmeldung. Die Software verlangt dafür drei verschiedene Entitäten und eine dokumentierte Abnahme. **Sie ersetzt keine Schutzeinrichtung.** Shelly hat das externe Schalten von L2/L3 nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme bleibt die Stromregelung mit fester Phasenzahl nutzbar.
 
 Bei Unstimmigkeiten sperrt die Integration das Laden dauerhaft, auch über Neustarts hinweg, bis die Sperre nach Prüfung quittiert wird.
 

@@ -360,7 +360,7 @@
       "message": "Der Strom liegt außerhalb der eingestellten Grenzen."
     },
     "phase_evidence_missing": {
-      "message": "Abnahme und Herstellerfreigabe der Phasenumschaltung sind nicht dokumentiert."
+      "message": "Die Abnahme der Phasenumschaltung ist nicht dokumentiert."
     },
     "phase_hardware_changed": {
       "message": "Die Zuordnung des Schützes hat sich seit der Abnahme geändert."
@@ -720,10 +720,6 @@
         "interlock_description": {
           "name": "Elektrische Verriegelung",
           "description": "Elektrische Verriegelung."
-        },
-        "manufacturer_approval": {
-          "name": "Herstellerfreigabe",
-          "description": "Herstellerfreigabe."
         },
         "neutral_not_switched": {
           "name": "N/PE werden nicht geschaltet",
