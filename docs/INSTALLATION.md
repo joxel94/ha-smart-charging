@@ -10,14 +10,16 @@
 
 ## 2. Installieren
 
-### Mit HACS
+### Mit dem Marketplace
 
-1. **HACS → Menü oben rechts → Benutzerdefinierte Repositories.**
+Der Marketplace ist in Home Assistant eingebaut und hat HACS abgelöst. In älteren Versionen geht es genauso über HACS.
+
+1. **Marketplace → Menü oben rechts → Benutzerdefinierte Repositorys.**
 2. Adresse `https://github.com/joxel94/ha-smart-charging` eintragen, Typ **Integration**, hinzufügen.
-3. **HA Smart Charging** in HACS öffnen und herunterladen.
+3. **HA Smart Charging** im Marketplace öffnen und installieren.
 4. Home Assistant **neu starten**, dann weiter mit Schritt 3.
 
-HACS meldet neue Versionen selbst.
+Neue Versionen zeigt der Marketplace von selbst an, bei eigenen Repositorys aber erst nach bis zu 48 Stunden und nur mit verbundenem GitHub-Konto. Sofort geht es unter **Installiert** im Menü **⋮** der Zeile **HA Smart Charging** mit **Informationen aktualisieren**.
 
 ### Von Hand
 
@@ -64,11 +66,11 @@ Einige Tage mitlaufen lassen. Unter **Befehle** steht, was gesendet worden wäre
 3. Auf der Karte **Regelung aktivieren** drücken, die drei Prüfungen bestätigen und noch einmal **Regelung aktivieren** drücken.
 4. Zuerst mit **Smart** und wenig Strom testen, dann **Aus** drücken und nachsehen, ob das Laden wirklich endet.
 
-**Schütz für L2/L3:** erst einrichten, wenn die Prüfung durch eine Elektrofachkraft, unabhängige Verriegelung und echte Schützrückmeldung vorliegen. Zuordnung unter **Geräte & Dienste → HA Smart Charging → Konfigurieren → Externes Schütz**. Shelly hat das externe Schalten nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme regelt die Integration nur den Strom.
+**Schütz für L2/L3:** erst einrichten, wenn die Prüfung durch eine Elektrofachkraft und eine echte Schützrückmeldung vorliegen. Eine unabhängige elektrische Freigabe ist optional. Ohne sie schützt nur die Software vor dem Schalten unter Last. Zuordnung unter **Geräte & Dienste → HA Smart Charging → Konfigurieren → Externes Schütz**. Shelly hat das externe Schalten nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme regelt die Integration nur den Strom.
 
 ## Aktualisieren
 
-Laden beenden. Mit HACS die neue Version herunterladen, sonst den Ordner `ha_smart_charging` durch den neuen ersetzen und Home Assistant neu starten. Fahrzeuge, Pläne und Einstellungen bleiben erhalten.
+Laden beenden. Im Marketplace die neue Version installieren, sonst den Ordner `ha_smart_charging` durch den neuen ersetzen und Home Assistant neu starten. Fahrzeuge, Pläne und Einstellungen bleiben erhalten.
 
 ## Zurück
 

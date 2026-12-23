@@ -923,6 +923,34 @@ async def test_fault_interlock_and_stuck_contactor():
     assert await fault(p) == "contactor_stuck"
 
 
+async def test_phase_switch_without_interlock():
+    p = phase_plant()
+    p.interlock = None
+    p.eng.set_mode(Mode.FAST)
+    await p.run(60)
+    assert await fault(p) is None
+    kinds = p.types()
+    assert kinds[kinds.index("phase_request") - 1] == "disable"
+    assert p.phases == 1 and p.enabled
+
+
+async def test_without_interlock_the_stop_is_still_verified():
+    p = phase_plant()
+    p.interlock = None
+    p.eng.set_mode(Mode.FAST)
+    await p.run(60)
+    p.react = False
+    assert await fault(p) == "stop_timeout"
+    assert "phase_request" not in p.types()
+
+
+async def test_mapped_interlock_without_value_blocks_the_switch():
+    p = phase_plant()
+    p.override["interlock_ok"] = Reading(None, None, "unavailable")
+    await fault(p)
+    assert "phase_request" not in p.types() and p.phases == 3
+
+
 async def test_fault_wrong_voltage_and_ack():
     p = phase_plant()
     p.eng.settings.update({"phase_mode": "1"})

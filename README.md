@@ -10,7 +10,7 @@ PV-Überschussladen und Ladepläne für eine Wallbox in Home Assistant, ausgeleg
 
 Ausführliche Anleitung für ein laufendes System: [docs/INSTALLATION.md](docs/INSTALLATION.md)
 
-1. Den Ordner `custom_components/ha_smart_charging` nach `/config/custom_components/` kopieren oder das Repository in HACS als benutzerdefiniertes Repository (Integration) hinzufügen.
+1. Den Ordner `custom_components/ha_smart_charging` nach `/config/custom_components/` kopieren oder das Repository im Marketplace (früher HACS) als benutzerdefiniertes Repository (Integration) hinzufügen.
 2. Home Assistant neu starten.
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → HA Smart Charging**.
 4. Karte ins Dashboard legen: `type: custom:ha-smart-charging-card`. Die JavaScript-Ressource lädt die Integration selbst.
@@ -51,7 +51,7 @@ Unter **Einstellungen → Ladepunkt → Handbetrieb** lassen sich Laden, Sollstr
 
 ### Phasenumschaltung
 
-L2/L3 schaltet ein externes Schütz über einen eigenen Shelly. Voraussetzungen sind die Prüfung durch eine Elektrofachkraft, eine unabhängige elektrische Verriegelung und eine echte Schützrückmeldung. Die Software verlangt dafür drei verschiedene Entitäten und eine dokumentierte Abnahme. **Sie ersetzt keine Schutzeinrichtung.** Shelly hat das externe Schalten von L2/L3 nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme bleibt die Stromregelung mit fester Phasenzahl nutzbar.
+L2/L3 schaltet ein externes Schütz über einen eigenen Shelly. Voraussetzungen sind die Prüfung durch eine Elektrofachkraft und eine echte Schützrückmeldung, zum Beispiel über einen Hilfskontakt. Die Software verlangt dafür zwei verschiedene Entitäten und eine dokumentierte Abnahme. Eine unabhängige elektrische Verriegelung ist optional und empfohlen: Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie schützt nur die Software vor dem Schalten unter Last, indem sie vorher den Ladestopp prüft. **Sie ersetzt keine Schutzeinrichtung.** Shelly hat das externe Schalten von L2/L3 nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme bleibt die Stromregelung mit fester Phasenzahl nutzbar.
 
 Bei Unstimmigkeiten sperrt die Integration das Laden dauerhaft, auch über Neustarts hinweg, bis die Sperre nach Prüfung quittiert wird.
 

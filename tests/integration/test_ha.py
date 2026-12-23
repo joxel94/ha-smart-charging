@@ -4,6 +4,7 @@ import json
 import pathlib
 import re
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 import voluptuous as vol
@@ -20,6 +21,7 @@ from custom_components.ha_smart_charging.core.models import (
     CommandType,
 )
 from custom_components.ha_smart_charging.storage import migrate_v1
+from custom_components.ha_smart_charging.websocket import ws_subscribe
 
 from .conftest import boot
 
@@ -168,23 +170,58 @@ async def test_phase_release_needs_independent_signals(ha):
     with pytest.raises(ServiceValidationError):
         await ha.call("confirm_phase_commissioning", **evidence)
 
-    async def contactor(feedback: str) -> None:
+    async def contactor(feedback: str, **interlock: str) -> None:
         options = ha.hass.config_entries.options
         flow = await options.async_init(entry.entry_id)
         flow = await options.async_configure(
             flow["flow_id"], {"next_step_id": "contactor"})
         await options.async_configure(flow["flow_id"], {
             "contactor_switch": "input_boolean.contactor",
-            "contactor_feedback": feedback,
-            "contactor_interlock": "input_boolean.interlock"})
+            "contactor_feedback": feedback, **interlock})
         await ha.hass.async_block_till_done()
 
     await contactor("input_boolean.contactor")
     with pytest.raises(ServiceValidationError):
         await ha.call("confirm_phase_commissioning", **evidence)
-    await contactor("input_boolean.feedback")
+    await contactor("input_boolean.feedback",
+                    contactor_interlock="input_boolean.interlock")
+    without = {k: v for k, v in evidence.items() if not k.startswith("interlock")}
+    with pytest.raises(ServiceValidationError):
+        await ha.call("confirm_phase_commissioning", **without)
     await ha.call("confirm_phase_commissioning", **evidence)
     assert entry.runtime_data.release().phase
+    # the interlock is optional, but removing it voids the acceptance
+    await contactor("input_boolean.feedback")
+    assert not entry.runtime_data.release().phase
+    await ha.call("confirm_phase_commissioning", **without)
+    assert entry.runtime_data.release().phase
+
+
+async def test_open_card_follows_a_reload(ha):
+    entry = await ha.setup_product()
+    sent = []
+    connection = SimpleNamespace(
+        subscriptions={}, user=SimpleNamespace(is_admin=True),
+        send_message=lambda message: sent.append(message["event"]),
+        send_result=lambda _id: None)
+    ws_subscribe(ha.hass, connection, {"id": 1})
+    old = entry.runtime_data
+    flow = await ha.hass.config_entries.options.async_init(entry.entry_id)
+    flow = await ha.hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "contactor"})
+    await ha.hass.config_entries.options.async_configure(
+        flow["flow_id"], {"contactor_switch": "input_boolean.contactor"})
+    await ha.hass.async_block_till_done()
+    assert entry.runtime_data is not old
+    assert not all(view["available"] for view in sent)  # while unloaded
+    assert sent[-1]["available"]
+    assert sent[-1]["adapter"]["entities"]["contactor_switch"]
+    count = len(sent)
+    await entry.runtime_data.async_refresh()
+    assert len(sent) == count + 1
+    connection.subscriptions[1]()
+    await entry.runtime_data.async_refresh()
+    assert len(sent) == count + 1
 
 
 async def test_sink_has_its_own_gate(ha):

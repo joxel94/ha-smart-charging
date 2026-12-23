@@ -638,10 +638,11 @@ export class HascBase extends HTMLElement {
     const { view: v, t } = this, e = v.commissioning.phase;
     if (!v.adapter.entities.contactor_switch) return "";
     const text = (n, type = "text", value = "") => this.field(n, t(n), this.input(n, type, value, type === "text" ? 'required minlength="2"' : "required"));
-    const checks = ["interlock_checked", "feedback_checked", "neutral_not_switched"].map((n) => this.check(n, t(n), false, true)).join("");
+    const interlock = !!v.adapter.entities.contactor_interlock;
+    const checks = [...(interlock ? ["interlock_checked"] : []), "feedback_checked", "neutral_not_switched"].map((n) => this.check(n, t(n), false, true)).join("");
     return `<div class="box"><h3>${t("phase_release")}</h3><p class="muted">${(v.release.phase ? t("released") : this.error(v.release.phase_reason))}</p><p class="muted">${t("p_" + v.phase.state)}</p>
       ${e ? `<p class="muted">${t("commission_done")}: ${esc(e.person)}, ${esc(e.date)}, ${esc(e.reference)}</p><div><button class="danger" data-act="revoke_commissioning" data-scope="phase">${t("revoke")}</button></div>`
-        : `<details><summary>${t("commission_phase")}</summary><p class="note">${t("phase_warning")}</p>${this.form("confirm_phase_commissioning", "p", `<div class="grid">${text("person")}${text("reference")}${text("date", "date", this.localDate())}${text("interlock_description")}${text("contactor_type")}</div>${checks}`)}</details>`}</div>`;
+        : `<details><summary>${t("commission_phase")}</summary><p class="note">${t(interlock ? "phase_warning" : "phase_warning_no_interlock")}</p>${this.form("confirm_phase_commissioning", interlock ? "interlock" : "none", `<div class="grid">${text("person")}${text("reference")}${text("date", "date", this.localDate())}${interlock ? text("interlock_description") : ""}${text("contactor_type")}</div>${checks}`)}</details>`}</div>`;
   }
   mappingBox() {
     const { view: v, t } = this;

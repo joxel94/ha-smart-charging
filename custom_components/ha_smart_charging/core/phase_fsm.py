@@ -1,6 +1,7 @@
 """Safe state machine for the external L2/L3 contactor (L1 stays connected).
 
-This software sequence never replaces the independent electrical interlock.
+An independent electrical interlock is optional. Without one, the verified stop
+of charging is the only protection against switching under load.
 """
 
 from __future__ import annotations
@@ -35,6 +36,11 @@ class PhaseState(StrEnum):
 def feedback_phases(snap: Snapshot) -> int | None:
     closed = flag(snap.contactor_feedback)
     return None if closed is None else (3 if closed else 1)
+
+
+def interlock_released(snap: Snapshot) -> bool | None:
+    """A mapped interlock must release. None: mapped but without a valid value."""
+    return flag(snap.interlock_ok) if snap.interlock_ok.configured else True
 
 
 def is_stopped(snap: Snapshot, now: datetime, max_age_s: float) -> bool:
@@ -119,7 +125,7 @@ class PhaseSwitch:
             return False
         return (
             feedback_phases(snap) is not None
-            and flag(snap.interlock_ok) is not None
+            and interlock_released(snap) is not None
             and number(snap.power_w, now, settings.max_measurement_age_s) is not None
         )
 
@@ -185,14 +191,14 @@ class PhaseSwitch:
                 self.lock("current_after_stop", now)
             elif feedback_phases(snap) is None:
                 self.lock("feedback_missing", now)
-            elif flag(snap.interlock_ok) is True:
+            elif interlock_released(snap):
                 self._go(PhaseState.SWITCH_CONTACTOR, now)
                 self.last_switch = now
                 return self.target
             elif timeout:
                 self.lock("interlock_missing", now)
         elif self.state in (PhaseState.SWITCH_CONTACTOR, PhaseState.VERIFY_CONTACTOR):
-            if not stopped or flag(snap.interlock_ok) is not True:
+            if not stopped or not interlock_released(snap):
                 self.lock("unsafe_during_switch", now)
             elif feedback_phases(snap) == self.target and voltages_plausible(
                 snap, self.target

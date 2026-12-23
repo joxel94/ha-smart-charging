@@ -25,9 +25,12 @@ async function until(what, check, seconds = 45) {
   console.log(`ok   ${what} (${Math.round((Date.now() - start) / 1000)} s)`);
 }
 const entry = (await api("/api/config/config_entries/entry")).find((e) => e.domain === D);
-let flow = await api("/api/config/config_entries/options/flow", { handler: entry.entry_id });
-flow = await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { next_step_id: "contactor" });
-await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { contactor_switch: "input_boolean.mock_contactor", contactor_feedback: "binary_sensor.mock_schuetz_rueckmeldung", contactor_interlock: "input_boolean.mock_interlock" });
+async function mapContactor(extra = {}) {
+  const flow = await api("/api/config/config_entries/options/flow", { handler: entry.entry_id });
+  await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { next_step_id: "contactor" });
+  await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { contactor_switch: "input_boolean.mock_contactor", contactor_feedback: "binary_sensor.mock_schuetz_rueckmeldung", ...extra });
+}
+await mapContactor(); // the interlock is optional, the whole run goes without it
 await sleep(1500);
 await call("input_number", "set_value", { entity_id: "input_number.mock_house", value: 400 });
 await call("input_number", "set_value", { entity_id: "input_number.mock_soc", value: 45 });
@@ -69,7 +72,12 @@ await manual.scrollIntoViewIfNeeded(); await shot("manual-active");
 await press("end_manual");
 await until("manual operation stops charging and ends", async () => (await state("input_boolean.mock_enable")) === "off" && (await manual.locator('[data-act="start_manual"]').count()) === 1);
 await call(D, "set_mode", { mode: "smart" });
-for (const [form, texts] of [["activate_control", null], ["confirm_phase_commissioning", { person: "Automatischer Test", reference: "Virtuelle Wallbox", interlock_description: "Mock", contactor_type: "Mock" }]]) {
+const interlockFields = () => card.locator('form[data-form="confirm_phase_commissioning"] [name^="interlock_"]').count();
+await mapContactor({ contactor_interlock: "input_boolean.mock_interlock" });
+await until("a mapped interlock has to be checked", async () => (await interlockFields()) === 2);
+await mapContactor();
+await until("acceptance without an interlock says so", async () => (await interlockFields()) === 0 && (await card.locator("details", { hasText: "keine elektrische Verriegelung zugeordnet" }).count()) > 0);
+for (const [form, texts] of [["activate_control", null], ["confirm_phase_commissioning", { person: "Automatischer Test", reference: "Virtuelle Wallbox", contactor_type: "Mock" }]]) {
   if (texts) await card.locator(`details:has(form[data-form="${form}"]) > summary`).click();
   const f = card.locator(`form[data-form="${form}"]`);
   for (const [k, v] of Object.entries(texts || {})) await f.locator(`[name="${k}"]`).fill(v);

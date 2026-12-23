@@ -8,9 +8,11 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .actions import ACTIONS, async_execute, get_coordinator, preview_plan
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_LOADED
+from .coordinator import SmartChargingCoordinator
 from .core.engine import EngineError
 from .core.settings import SettingsError
 
@@ -48,14 +50,35 @@ def ws_subscribe(
         connection.send_error(msg["id"], "unknown_charge_point", "Unknown charge point")
         return
 
+    stop = coordinator.async_add_listener(lambda: push())
+
     @callback
-    def push() -> None:
+    def push(loaded: bool = True) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], {
-            **(coordinator.data or {}), "available": coordinator.last_update_success,
+            **(coordinator.data or {}),
+            "available": loaded and coordinator.last_update_success,
             "admin": connection.user.is_admin,
         }))
 
-    connection.subscriptions[msg["id"]] = coordinator.async_add_listener(push)
+    @callback
+    def rebind(new: SmartChargingCoordinator | None) -> None:
+        """A changed mapping reloads the entry; an open card must follow it."""
+        nonlocal coordinator, stop
+        if new is not None:
+            stop()
+            coordinator = new
+            stop = coordinator.async_add_listener(lambda: push())
+        push(new is not None)
+
+    unsubscribe = async_dispatcher_connect(
+        hass, SIGNAL_LOADED.format(coordinator.config_entry.entry_id), rebind)
+
+    @callback
+    def close() -> None:
+        unsubscribe()
+        stop()
+
+    connection.subscriptions[msg["id"]] = close
     connection.send_result(msg["id"])
     push()
 

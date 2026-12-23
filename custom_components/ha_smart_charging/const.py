@@ -7,10 +7,12 @@ from datetime import timedelta
 from homeassistant.const import Platform
 
 DOMAIN = "ha_smart_charging"
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 UPDATE_INTERVAL = timedelta(seconds=10)
 FORECAST_INTERVAL = timedelta(minutes=5)
 FORECAST_RETRY = timedelta(seconds=30)
+# sent with the new coordinator after loading and with None after unloading
+SIGNAL_LOADED = "ha_smart_charging_loaded_{}"
 FRONTEND_URL = "/ha_smart_charging_static"
 CARD_FILE = "ha-smart-charging-card.js"
 

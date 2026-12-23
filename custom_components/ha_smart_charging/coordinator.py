@@ -109,8 +109,9 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def phase_problems(self) -> list[str]:
         """Hardware requirements that no confirmation can replace."""
-        keys = ("contactor_switch", "contactor_feedback", "contactor_interlock")
-        problems = [f"missing:{k}" for k in keys if not self.entities.get(k)]
+        required = ("contactor_switch", "contactor_feedback")
+        problems = [f"missing:{k}" for k in required if not self.entities.get(k)]
+        keys = (*required, "contactor_interlock")  # the interlock is optional
         mapped = [self.entities[k] for k in keys if self.entities.get(k)]
         if len(set(mapped)) != len(mapped):
             problems.append("feedback_not_independent")

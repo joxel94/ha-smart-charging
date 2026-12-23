@@ -346,11 +346,9 @@ confirm_phase_commissioning:
       selector:
         boolean:
     interlock_checked:
-      required: true
       selector:
         boolean:
     interlock_description:
-      required: true
       selector:
         text:
     neutral_not_switched:

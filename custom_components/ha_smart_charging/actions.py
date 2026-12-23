@@ -111,6 +111,10 @@ def _start_manual(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
 def _confirm_phase(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
     if c.phase_problems():
         raise EngineError("phase_hardware_missing")
+    if c.entities.get("contactor_interlock") and not (
+        d.get("interlock_checked") and d.get("interlock_description")
+    ):
+        raise EngineError("interlock_not_checked")
     c.commissioning["phase"] = {
         **d, "recorded": dt_util.utcnow().isoformat(),
         "fingerprint": c.phase_fingerprint(),
@@ -207,9 +211,9 @@ ACTIONS: dict[str, Action] = {
     "confirm_phase_commissioning": Action({
         vol.Required("person"): TEXT, vol.Required("reference"): TEXT,
         vol.Required("date"): _day,
-        vol.Required("interlock_description"): TEXT,
+        vol.Optional("interlock_description"): TEXT,
         vol.Required("contactor_type"): TEXT,
-        vol.Required("interlock_checked"): TRUE,
+        vol.Optional("interlock_checked"): TRUE,
         vol.Required("feedback_checked"): TRUE,
         vol.Required("neutral_not_switched"): TRUE,
     }, _confirm_phase, True),

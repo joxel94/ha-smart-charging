@@ -136,8 +136,8 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 - Auto-Strategie bewertet erwartete PV-Überschussdauer, Energiegewinn, Ladeplan, Umschaltkosten, Mindesthaltezeiten (Vorschlag 10 min hoch, 5 min runter, 15 min zwischen Wechseln).
 - Externe Umschaltung über Shelly + Schütz für L2/L3; L1 bleibt wie beschrieben angeschlossen.
 - Zustände: `IDLE`, `STOP_REQUESTED`, `WAIT_STOP`, `VERIFY_HARDWARE_SAFE`, `SWITCH_CONTACTOR`, `VERIFY_CONTACTOR`, `SETTLE`, `RESUME`, `FAULT_LOCKOUT`.
-- Ladefreigabe aus, Stop bestätigen, sicherheitsgerichtete externe Verriegelung und geeignete Schützstellungsrückmeldung prüfen, erst dann Schützbefehl; danach Stellung und Phasenspannungen plausibilisieren, Sicherheitswartezeit und erneute Ladefreigabe.
-- **Keine reale automatische Phasenumschaltung ohne dokumentierte Elektrofachkraftprüfung, unabhängige elektrische Verriegelung und echte Schützrückmeldung.** 0 W und Phasenspannungen allein genügen nicht. N/PE dürfen nicht als Schaltphasen behandelt werden.
+- Ladefreigabe aus, Stop bestätigen, geeignete Schützstellungsrückmeldung und, falls zugeordnet, die externe Verriegelung prüfen, erst dann Schützbefehl; danach Stellung und Phasenspannungen plausibilisieren, Sicherheitswartezeit und erneute Ladefreigabe.
+- **Keine reale automatische Phasenumschaltung ohne dokumentierte Elektrofachkraftprüfung und echte Schützrückmeldung.** Eine unabhängige elektrische Verriegelung ist optional. Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie weist die Abnahme darauf hin, dass nur die Software vor dem Schalten unter Last schützt. 0 W und Phasenspannungen allein genügen nicht. N/PE dürfen nicht als Schaltphasen behandelt werden.
 - Fehlende/stale Messwerte, Kommunikationsverlust, falsche Rückmeldung, Restart während Wechsel → keine ungesicherte Freigabe, persistente Fehlersperre, manuelle Quittierung nach Prüfung.
 - Produktive Ladestromregelung bei fester, verifizierter Phase soll unabhängig davon nutzbar sein, sofern alle übrigen Voraussetzungen erfüllt sind.
 
@@ -263,7 +263,7 @@ LICENSE
 ## 14. Offene Hardwarefragen (nicht durch den Agenten erfinden)
 
 - Exakte TopAC-Firmware, lokale API/HA-Entitäten, Schreib-/Lesesemantik, Phasentelemetrie und zulässige externe Phasenumschaltung.
-- Externer Shelly, Schütztyp, Verdrahtung, geeignete Hilfskontakte, unabhängige elektrische Verriegelung und elektrische Abnahme.
+- Externer Shelly, Schütztyp, Verdrahtung, geeignete Hilfskontakte, optionale elektrische Verriegelung und elektrische Abnahme.
 - Netzsensor, PV-Gesamtleistung, Fahrzeug-SOC-Quellen und tatsächliche Limits.
 - „Regelung aktivieren“ verlangt einmalig die Bestätigung der Prüfungen an der Wallbox. Die Phasenumschaltung braucht zusätzlich ihre eigene Abnahme.
 

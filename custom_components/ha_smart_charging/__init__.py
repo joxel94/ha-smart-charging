@@ -5,11 +5,12 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
 from .actions import async_register_services
 from .card import async_add_resource, async_remove_resource, async_serve_card
-from .const import DOMAIN, PLATFORMS
+from .const import DOMAIN, PLATFORMS, SIGNAL_LOADED
 from .coordinator import SmartChargingCoordinator
 from .storage import async_remove_store
 from .websocket import async_register_websocket
@@ -35,6 +36,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartChargingEntry) -> b
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_add_resource(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
+    async_dispatcher_send(hass, SIGNAL_LOADED.format(entry.entry_id), coordinator)
     return True
 
 
@@ -45,6 +47,7 @@ async def _async_reload(hass: HomeAssistant, entry: SmartChargingEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: SmartChargingEntry) -> bool:
     if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         await entry.runtime_data.async_save_now()
+        async_dispatcher_send(hass, SIGNAL_LOADED.format(entry.entry_id), None)
     return unloaded
 
 

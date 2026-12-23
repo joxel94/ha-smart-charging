@@ -32,7 +32,8 @@ class Plant:
         self.release = Release(True, "", False, "phase_evidence_missing")
         self.pv, self.house = 0.0, 300.0
         self.plugged, self.enabled, self.amps = True, False, 6.0
-        self.phases, self.contactor, self.interlock = 3, None, True
+        self.phases, self.contactor = 3, None
+        self.interlock: bool | None = True  # None: not mapped
         self.soc: float | None = 50.0
         self.kwh = 0.0
         self.car_efficiency = 1.0
@@ -77,7 +78,8 @@ class Plant:
             snap.soc = ok(self.soc, now)
         if self.contactor is not None:
             snap.contactor_feedback = ok(self.contactor, self.contactor_ts)
-            snap.interlock_ok = ok(self.interlock, now)
+            if self.interlock is not None:
+                snap.interlock_ok = ok(self.interlock, now)
             volts = 230.0 if self.contactor else 0.0
             snap.voltage_l2 = snap.voltage_l3 = ok(volts, now)
         for key, value in self.override.items():
