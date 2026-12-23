@@ -627,6 +627,7 @@ export class HascBase extends HTMLElement {
         <div class="field"><label for="manual-current">${t("current")}</label><select id="manual-current" data-act="manual_current" data-value="${wanted}" ${locked}>${list.map(option).join("")}</select></div></div>
       <div class="field"><span class="lab">${t("phase")}</span><div class="seg" role="group" aria-label="${t("phase")}">${phase(1)}${phase(3)}</div></div>
       ${v.release.phase ? "" : `<p class="muted">${t("manual_no_phase")} ${this.error(v.release.phase_reason)}</p>`}
+      ${d.warnings.includes("phase_feedback_stale") ? `<p class="note">${t("w_phase_feedback_stale")}</p>` : ""}
       ${v.phase.state === "idle" ? "" : `<p>${t("phase_release")}: ${t(`p_${v.phase.state}`)}</p>`}
       ${d.params.phase_change_at ? `<p>${t("k_phase_request")}: ${d.params.phase_change_to}P (${this.time(d.params.phase_change_at)})</p>` : ""}
       ${["manual", "phase_switching"].includes(d.reason) ? "" : `<p class="note">${esc(this.reasonText(d))}</p>`}
@@ -639,10 +640,12 @@ export class HascBase extends HTMLElement {
     if (!v.adapter.entities.contactor_switch) return "";
     const text = (n, type = "text", value = "") => this.field(n, t(n), this.input(n, type, value, type === "text" ? 'required minlength="2"' : "required"));
     const interlock = !!v.adapter.entities.contactor_interlock;
-    const checks = [...(interlock ? ["interlock_checked"] : []), "feedback_checked", "neutral_not_switched"].map((n) => this.check(n, t(n), false, true)).join("");
+    const voltage = v.adapter.phase_feedback === "voltage";
+    const checks = [...(interlock ? ["interlock_checked"] : []), "feedback_checked", "neutral_not_switched"].map((n) => this.check(n, t(voltage && n === "feedback_checked" ? "voltage_checked" : n), false, true)).join("");
+    const note = ["phase_warning", interlock ? "phase_note_interlock" : "phase_note_no_interlock", ...(voltage ? ["phase_note_voltage"] : [])].map((n) => t(n)).join(" ");
     return `<div class="box"><h3>${t("phase_release")}</h3><p class="muted">${(v.release.phase ? t("released") : this.error(v.release.phase_reason))}</p><p class="muted">${t("p_" + v.phase.state)}</p>
       ${e ? `<p class="muted">${t("commission_done")}: ${esc(e.person)}, ${esc(e.date)}, ${esc(e.reference)}</p><div><button class="danger" data-act="revoke_commissioning" data-scope="phase">${t("revoke")}</button></div>`
-        : `<details><summary>${t("commission_phase")}</summary><p class="note">${t(interlock ? "phase_warning" : "phase_warning_no_interlock")}</p>${this.form("confirm_phase_commissioning", interlock ? "interlock" : "none", `<div class="grid">${text("person")}${text("reference")}${text("date", "date", this.localDate())}${interlock ? text("interlock_description") : ""}${text("contactor_type")}</div>${checks}`)}</details>`}</div>`;
+        : `<details><summary>${t("commission_phase")}</summary><p class="note">${note}</p>${this.form("confirm_phase_commissioning", `${interlock}-${voltage}`, `<div class="grid">${text("person")}${text("reference")}${text("date", "date", this.localDate())}${interlock ? text("interlock_description") : ""}${text("contactor_type")}</div>${checks}`)}</details>`}</div>`;
   }
   mappingBox() {
     const { view: v, t } = this;

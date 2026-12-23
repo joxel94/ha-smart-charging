@@ -93,8 +93,17 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return "|".join(parts)
 
     def phase_fingerprint(self) -> str:
-        keys = ("contactor_switch", "contactor_feedback", "contactor_interlock")
+        keys = ["contactor_switch", "contactor_feedback", "contactor_interlock"]
+        if self.feedback_source() == "voltage":
+            keys += ["voltage_l2", "voltage_l3"]
         return "|".join(str(self.entities.get(k)) for k in keys)
+
+    def feedback_source(self) -> str | None:
+        """An auxiliary contact, otherwise the charger's voltages on L2 and L3."""
+        if self.entities.get("contactor_feedback"):
+            return "contact"
+        both = self.entities.get("voltage_l2") and self.entities.get("voltage_l3")
+        return "voltage" if both else None
 
     def adapter_problems(self) -> list[str]:
         problems = [
@@ -109,9 +118,15 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def phase_problems(self) -> list[str]:
         """Hardware requirements that no confirmation can replace."""
-        required = ("contactor_switch", "contactor_feedback")
-        problems = [f"missing:{k}" for k in required if not self.entities.get(k)]
-        keys = (*required, "contactor_interlock")  # the interlock is optional
+        problems = []
+        if not self.entities.get("contactor_switch"):
+            problems.append("missing:contactor_switch")
+        if (source := self.feedback_source()) is None:
+            problems.append("missing:contactor_feedback")
+        # the interlock is optional
+        keys = ["contactor_switch", "contactor_feedback", "contactor_interlock"]
+        if source == "voltage":
+            keys += ["voltage_l1", "voltage_l2", "voltage_l3"]
         mapped = [self.entities[k] for k in keys if self.entities.get(k)]
         if len(set(mapped)) != len(mapped):
             problems.append("feedback_not_independent")
@@ -172,6 +187,7 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             entry_id=self.config_entry.entry_id, specs=specs_as_dict(),
             adapter={
                 "type": self.adapter_type, "entities": jsonable(self.entities),
+                "phase_feedback": self.feedback_source(),
                 "problems": self.adapter_problems(),
                 "phase_problems": self.phase_problems(),
                 "fingerprint": self.fingerprint(),

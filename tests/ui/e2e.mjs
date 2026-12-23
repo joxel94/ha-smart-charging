@@ -28,9 +28,9 @@ const entry = (await api("/api/config/config_entries/entry")).find((e) => e.doma
 async function mapContactor(extra = {}) {
   const flow = await api("/api/config/config_entries/options/flow", { handler: entry.entry_id });
   await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { next_step_id: "contactor" });
-  await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { contactor_switch: "input_boolean.mock_contactor", contactor_feedback: "binary_sensor.mock_schuetz_rueckmeldung", ...extra });
+  await api(`/api/config/config_entries/options/flow/${flow.flow_id}`, { contactor_switch: "input_boolean.mock_contactor", ...extra });
 }
-await mapContactor(); // the interlock is optional, the whole run goes without it
+await mapContactor(); // contact and interlock are optional: the whole run uses the voltages
 await sleep(1500);
 await call("input_number", "set_value", { entity_id: "input_number.mock_house", value: 400 });
 await call("input_number", "set_value", { entity_id: "input_number.mock_soc", value: 45 });
@@ -73,9 +73,10 @@ await press("end_manual");
 await until("manual operation stops charging and ends", async () => (await state("input_boolean.mock_enable")) === "off" && (await manual.locator('[data-act="start_manual"]').count()) === 1);
 await call(D, "set_mode", { mode: "smart" });
 const interlockFields = () => card.locator('form[data-form="confirm_phase_commissioning"] [name^="interlock_"]').count();
-await mapContactor({ contactor_interlock: "input_boolean.mock_interlock" });
+await mapContactor({ contactor_feedback: "binary_sensor.mock_schuetz_rueckmeldung", contactor_interlock: "input_boolean.mock_interlock" });
 await until("a mapped interlock has to be checked", async () => (await interlockFields()) === 2);
 await mapContactor();
+await until("without a contact the voltages count", async () => (await card.locator("details", { hasText: "aus den Spannungen L2 und L3" }).count()) > 0);
 await until("acceptance without an interlock says so", async () => (await interlockFields()) === 0 && (await card.locator("details", { hasText: "keine elektrische Verriegelung zugeordnet" }).count()) > 0);
 for (const [form, texts] of [["activate_control", null], ["confirm_phase_commissioning", { person: "Automatischer Test", reference: "Virtuelle Wallbox", contactor_type: "Mock" }]]) {
   if (texts) await card.locator(`details:has(form[data-form="${form}"]) > summary`).click();

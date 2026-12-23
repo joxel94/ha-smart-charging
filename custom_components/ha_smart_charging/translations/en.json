@@ -122,10 +122,10 @@
       },
       "contactor": {
         "title": "External contactor L2/L3",
-        "description": "The feedback must be a separate signal, not the switch itself. The electrical interlock is optional. If mapped, it must be on for every change.",
+        "description": "The contactor position comes from an auxiliary contact. If the field stays empty, the charger's voltages on L2 and L3 are used instead and have to be mapped for the charger. Never enter the switch itself. The electrical interlock is optional. If mapped, it must be on for every change.",
         "data": {
           "contactor_switch": "Shelly output of the L2/L3 contactor",
-          "contactor_feedback": "Contactor position (auxiliary contact, on = 3-phase)",
+          "contactor_feedback": "Contactor position (auxiliary contact, on = 3-phase, optional)",
           "contactor_interlock": "Independent electrical interlock (optional)"
         }
       }
@@ -333,7 +333,7 @@
       "message": "The charger adapter is not verified."
     },
     "phase_hardware_missing": {
-      "message": "Contactor switch or separate feedback missing."
+      "message": "Contactor switch or feedback (auxiliary contact or voltages L2 and L3) missing or mapped twice."
     },
     "interlock_not_checked": {
       "message": "An interlock is mapped but not checked."

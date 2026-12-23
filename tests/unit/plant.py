@@ -16,6 +16,7 @@ from custom_components.ha_smart_charging.core.models import (
     Snapshot,
     VehicleProfile,
 )
+from custom_components.ha_smart_charging.core.phase_fsm import voltage_feedback
 from custom_components.ha_smart_charging.core.settings import Settings
 
 T0 = datetime(2026, 6, 15, 8, 0, tzinfo=UTC)
@@ -34,6 +35,9 @@ class Plant:
         self.plugged, self.enabled, self.amps = True, False, 6.0
         self.phases, self.contactor = 3, None
         self.interlock: bool | None = True  # None: not mapped
+        self.contact = True  # auxiliary contact, otherwise the voltages count
+        self.volts_ts = None  # set: the voltages are no longer updated
+        self.volts = None
         self.soc: float | None = 50.0
         self.kwh = 0.0
         self.car_efficiency = 1.0
@@ -81,7 +85,13 @@ class Plant:
             if self.interlock is not None:
                 snap.interlock_ok = ok(self.interlock, now)
             volts = 230.0 if self.contactor else 0.0
-            snap.voltage_l2 = snap.voltage_l3 = ok(volts, now)
+            if self.volts_ts is None:
+                self.volts = ok(volts, now)
+            snap.voltage_l2 = snap.voltage_l3 = self.volts
+            if not self.contact:
+                snap.contactor_feedback = voltage_feedback(
+                    snap.voltage_l2, snap.voltage_l3)
+                snap.feedback_from_voltage = True
         for key, value in self.override.items():
             setattr(snap, key, value)
         return snap

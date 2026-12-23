@@ -9,6 +9,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 
 from ..core.models import ChargerState, Reading, Snapshot, VehicleProfile
+from ..core.phase_fsm import voltage_feedback
 from ..core.validation import finite, to_kwh, to_watts
 
 # state keys of the official Shelly integration (role "work_state")
@@ -129,6 +130,9 @@ class EntityAdapter:
             for kind in ("voltage", "current"):
                 key = f"{kind}_{phase}"
                 setattr(snap, key, self.number(e.get(key)))
+        if e.get("contactor_switch") and not e.get("contactor_feedback"):
+            snap.contactor_feedback = voltage_feedback(snap.voltage_l2, snap.voltage_l3)
+            snap.feedback_from_voltage = snap.contactor_feedback.configured
         if vehicle:
             snap.soc = self.number(vehicle.soc_entity)
             snap.vehicle_limit_soc = self.number(vehicle.limit_entity)

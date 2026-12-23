@@ -66,7 +66,7 @@ Einige Tage mitlaufen lassen. Unter **Befehle** steht, was gesendet worden wäre
 3. Auf der Karte **Regelung aktivieren** drücken, die drei Prüfungen bestätigen und noch einmal **Regelung aktivieren** drücken.
 4. Zuerst mit **Smart** und wenig Strom testen, dann **Aus** drücken und nachsehen, ob das Laden wirklich endet.
 
-**Schütz für L2/L3:** erst einrichten, wenn die Prüfung durch eine Elektrofachkraft und eine echte Schützrückmeldung vorliegen. Eine unabhängige elektrische Freigabe ist optional. Ohne sie schützt nur die Software vor dem Schalten unter Last. Zuordnung unter **Geräte & Dienste → HA Smart Charging → Konfigurieren → Externes Schütz**. Shelly hat das externe Schalten nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme regelt die Integration nur den Strom.
+**Schütz für L2/L3:** erst einrichten, wenn die Prüfung durch eine Elektrofachkraft vorliegt. Die Schützstellung meldet ein Hilfskontakt. Ohne ihn gelten die Spannungen L2 und L3 der Wallbox, das Feld **Schützstellung** bleibt dann leer. Meldet die Wallbox die Spannungen zu selten, wartet der Phasenwechsel, dann unter **Einstellungen → Ladepunkt** das maximale Messwertalter erhöhen. Eine unabhängige elektrische Freigabe ist optional. Ohne sie schützt nur die Software vor dem Schalten unter Last. Zuordnung unter **Geräte & Dienste → HA Smart Charging → Konfigurieren → Externes Schütz**. Shelly hat das externe Schalten nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme regelt die Integration nur den Strom.
 
 ## Aktualisieren
 

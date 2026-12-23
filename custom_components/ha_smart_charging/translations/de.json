@@ -122,10 +122,10 @@
       },
       "contactor": {
         "title": "Externes Schütz L2/L3",
-        "description": "Die Rückmeldung muss ein eigenes Signal sein, nicht der Schalter selbst. Die elektrische Freigabe ist optional. Ist sie zugeordnet, muss sie bei jedem Wechsel an sein.",
+        "description": "Die Schützstellung kommt von einem Hilfskontakt. Bleibt das Feld leer, gelten die Spannungen L2 und L3 der Wallbox als Rückmeldung, sie müssen dann unter Wallbox zugeordnet sein. Nie den Schalter selbst eintragen. Die elektrische Freigabe ist optional. Ist sie zugeordnet, muss sie bei jedem Wechsel an sein.",
         "data": {
           "contactor_switch": "Shelly-Schaltausgang des Schützes L2/L3",
-          "contactor_feedback": "Schützstellung (Hilfskontakt, an = 3-phasig)",
+          "contactor_feedback": "Schützstellung (Hilfskontakt, an = 3-phasig, optional)",
           "contactor_interlock": "Unabhängige elektrische Freigabe (optional)"
         }
       }
@@ -333,7 +333,7 @@
       "message": "Der Wallboxadapter ist nicht verifiziert."
     },
     "phase_hardware_missing": {
-      "message": "Schützschalter oder eigene Rückmeldung fehlen."
+      "message": "Schützschalter oder Rückmeldung (Hilfskontakt oder Spannungen L2 und L3) fehlen oder sind doppelt zugeordnet."
     },
     "interlock_not_checked": {
       "message": "Eine Verriegelung ist zugeordnet, aber nicht geprüft."

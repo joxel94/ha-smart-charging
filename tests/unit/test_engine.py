@@ -16,7 +16,10 @@ from custom_components.ha_smart_charging.core.models import (
     Release,
     VehicleProfile,
 )
-from custom_components.ha_smart_charging.core.phase_fsm import PhaseState
+from custom_components.ha_smart_charging.core.phase_fsm import (
+    PhaseState,
+    voltage_feedback,
+)
 
 from .plant import T0, Plant
 
@@ -949,6 +952,62 @@ async def test_mapped_interlock_without_value_blocks_the_switch():
     p.override["interlock_ok"] = Reading(None, None, "unavailable")
     await fault(p)
     assert "phase_request" not in p.types() and p.phases == 3
+
+
+def voltage_plant(**kw) -> Plant:
+    p = phase_plant(**kw)
+    p.contact, p.interlock = False, None
+    p.eng.set_mode(Mode.FAST)
+    return p
+
+
+async def test_voltages_confirm_the_switch():
+    p = voltage_plant()
+    await p.run(60)
+    assert await fault(p) is None
+    assert p.phases == 1 and p.enabled
+    sent = [r for r in p.eng.pipeline.journal if r.type == "phase_request"]
+    assert [r.status for r in sent] == ["acknowledged"]
+
+
+async def test_old_voltages_do_not_switch_but_do_not_lock():
+    p = voltage_plant()
+    await p.run(60)
+    p.volts_ts = p.now
+    await p.run(100)
+    assert await fault(p) is None
+    assert "phase_request" not in p.types() and p.phases == 3 and p.enabled
+    assert "phase_feedback_stale" in p.d.warnings
+    p.volts_ts = None
+    await p.run(120)
+    assert p.phases == 1
+
+
+async def test_voltages_frozen_during_the_switch_lock():
+    p = voltage_plant()
+    p.eng.settings.update({"phase_mode": "1"})
+    while "phase_request" not in p.types():
+        await p.run(10)
+    p.volts, p.volts_ts = Reading.ok(230.0, p.now - timedelta(seconds=20)), p.now
+    await p.run(120)
+    assert p.eng.fsm.fault == "feedback_stale" and not p.enabled
+
+
+async def test_stuck_contactor_is_seen_in_the_voltages():
+    p = voltage_plant()
+    p.stuck = True
+    assert await fault(p) == "contactor_stuck"
+
+
+@pytest.mark.parametrize(("l2", "l3", "expected"), [
+    (230.0, 228.0, True), (7.0, 4.0, False), (230.0, 4.0, None), (120.0, 120.0, None)])
+def test_voltage_feedback_needs_both_phases(l2, l3, expected):
+    now = datetime(2026, 12, 23, tzinfo=UTC)
+    old = now - timedelta(seconds=50)
+    reading = voltage_feedback(Reading.ok(l2, now), Reading.ok(l3, old))
+    assert reading.value is expected and reading.updated == old
+    assert (reading.error is None) == (expected is not None)
+    assert not voltage_feedback(Reading.ok(l2, now), Reading()).configured
 
 
 async def test_fault_wrong_voltage_and_ack():

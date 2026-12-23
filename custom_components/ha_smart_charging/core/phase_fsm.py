@@ -11,9 +11,9 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from .models import ChargerState, Snapshot
+from .models import ChargerState, Reading, Snapshot
 from .settings import Settings
-from .validation import flag, number
+from .validation import flag, is_stale, number
 
 IDLE_POWER_W = 50.0
 IDLE_CURRENT_A = 0.5
@@ -36,6 +36,39 @@ class PhaseState(StrEnum):
 def feedback_phases(snap: Snapshot) -> int | None:
     closed = flag(snap.contactor_feedback)
     return None if closed is None else (3 if closed else 1)
+
+
+def voltage_feedback(l2: Reading, l3: Reading) -> Reading:
+    """Contactor position from the charger's voltages, if there is no contact.
+
+    Both phases have to agree, the older of the two values sets the age.
+    """
+    if not l2.configured or not l3.configured:
+        return Reading()
+    if l2.error or l3.error or l2.updated is None or l3.updated is None:
+        return Reading(None, None, l2.error or l3.error or "invalid")
+    updated = min(l2.updated, l3.updated)
+    volts = [number(l2), number(l3)]
+    if all(v is not None and v >= LIVE_VOLTAGE_V for v in volts):
+        return Reading.ok(True, updated)
+    if all(v is not None and v <= DEAD_VOLTAGE_V for v in volts):
+        return Reading.ok(False, updated)
+    return Reading(None, updated, "implausible")
+
+
+def feedback_fresh(
+    snap: Snapshot, now: datetime, max_age_s: float, after: datetime | None = None
+) -> bool:
+    """Voltages must be recent, and measured after the contactor was switched.
+
+    A contact reports only its changes, so its age says nothing.
+    """
+    if not snap.feedback_from_voltage:
+        return True
+    reading = snap.contactor_feedback
+    if reading.updated is None or is_stale(reading, now, max_age_s):
+        return False
+    return after is None or reading.updated > after
 
 
 def interlock_released(snap: Snapshot) -> bool | None:
@@ -125,6 +158,7 @@ class PhaseSwitch:
             return False
         return (
             feedback_phases(snap) is not None
+            and feedback_fresh(snap, now, settings.max_measurement_age_s)
             and interlock_released(snap) is not None
             and number(snap.power_w, now, settings.max_measurement_age_s) is not None
         )
@@ -191,6 +225,9 @@ class PhaseSwitch:
                 self.lock("current_after_stop", now)
             elif feedback_phases(snap) is None:
                 self.lock("feedback_missing", now)
+            elif not feedback_fresh(snap, now, settings.max_measurement_age_s):
+                if timeout:
+                    self.lock("feedback_stale", now)
             elif interlock_released(snap):
                 self._go(PhaseState.SWITCH_CONTACTOR, now)
                 self.last_switch = now
@@ -200,13 +237,21 @@ class PhaseSwitch:
         elif self.state in (PhaseState.SWITCH_CONTACTOR, PhaseState.VERIFY_CONTACTOR):
             if not stopped or not interlock_released(snap):
                 self.lock("unsafe_during_switch", now)
-            elif feedback_phases(snap) == self.target and voltages_plausible(
-                snap, self.target
+            elif (
+                feedback_phases(snap) == self.target
+                and voltages_plausible(snap, self.target)
+                and feedback_fresh(
+                    snap, now, settings.max_measurement_age_s, self.last_switch)
             ):
                 self._go(PhaseState.SETTLE, now)
             elif timeout:
-                wrong = feedback_phases(snap) != self.target
-                self.lock("contactor_stuck" if wrong else "voltage_implausible", now)
+                age = settings.max_measurement_age_s
+                if not feedback_fresh(snap, now, age, self.last_switch):
+                    self.lock("feedback_stale", now)
+                elif feedback_phases(snap) != self.target:
+                    self.lock("contactor_stuck", now)
+                else:
+                    self.lock("voltage_implausible", now)
             elif self.state is PhaseState.SWITCH_CONTACTOR:
                 # keep `since`: the timeout covers switching and verification
                 self.state = PhaseState.VERIFY_CONTACTOR

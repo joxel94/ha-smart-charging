@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 23.12.2026, Version 2.4.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
+Stand 23.12.2026, Version 2.5.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
 
 | Bereich | Implementiert | Unit-getestet | In HA getestet | An Hardware geprüft |
 |---|---|---|---|---|
@@ -22,6 +22,7 @@ Stand 23.12.2026, Version 2.4.0. „In HA“ heißt: Home Assistant 2026.12.3 in
 | Shelly-TopAC-Adapter | ja | – | Erkennung mit nachgebildeten Entitäten | **nein** |
 | Phasenumschaltung | ja | ja | ja, virtuelles Schütz | **nein** |
 | Sicherheitssperre über Neustart | ja | ja | einmal beobachtet (Neustart im Phasenwechsel) | nein |
+| Schützstellung aus den Spannungen L2/L3 der Wallbox | ja | ja | ja, virtuelles Schütz | **nein** |
 | Regelung mit einem Knopf aktivieren und ausschalten | ja | – | ja | nein |
 | Handbetrieb (Laden, Sollstrom, Phasen) | ja | ja | ja, virtuelle Wallbox und virtuelles Schütz | **nein** |
 | Migration v1.x | ja | ja | nein | v1.x-Format nicht bekannt |
@@ -39,7 +40,8 @@ Die öffentliche Shelly-Dokumentation nennt das Gerät nicht. Grundlage ist der 
 - Setzt `energy_charge` je Ladevorgang auf null zurück?
 - Wie oft meldet sie Leistung bei konstantem Wert? Ab 90 s gilt der Wert als veraltet. Meldet sie 0 W nach Ladeende nicht regelmäßig, bleibt das Zurückschalten auf eine Phase aus.
 - Verträgt sie das externe Schalten von L2/L3? Von Shelly nicht bestätigt, die Software verlangt dafür keinen Nachweis.
-- Schütztyp, Hilfskontakt, elektrische Verriegelung (optional) und Abnahme.
+- Wie oft meldet sie die Spannungen L2/L3, und wie schnell nach dem Schalten? Ohne Hilfskontakt hängt die Phasenumschaltung davon ab.
+- Schütztyp, Hilfskontakt (optional), elektrische Verriegelung (optional) und Abnahme.
 
 ## Architektur
 

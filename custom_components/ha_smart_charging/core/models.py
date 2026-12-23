@@ -91,6 +91,7 @@ class Snapshot:
     current_l3: Reading = field(default_factory=Reading)
     contactor_feedback: Reading = field(default_factory=Reading)
     interlock_ok: Reading = field(default_factory=Reading)
+    feedback_from_voltage: bool = False
     soc: Reading = field(default_factory=Reading)
     vehicle_limit_soc: Reading = field(default_factory=Reading)
     range_km: Reading = field(default_factory=Reading)

@@ -197,6 +197,48 @@ async def test_phase_release_needs_independent_signals(ha):
     assert entry.runtime_data.release().phase
 
 
+async def test_voltages_replace_the_auxiliary_contact(ha):
+    entry = await ha.setup_product()
+    options = ha.hass.config_entries.options
+
+    async def save(step: str, data: dict) -> None:
+        flow = await options.async_init(entry.entry_id)
+        flow = await options.async_configure(flow["flow_id"], {"next_step_id": step})
+        await options.async_configure(flow["flow_id"], data)
+        await ha.hass.async_block_till_done()
+
+    evidence = {
+        "person": "Elektriker", "reference": "Mock", "date": "2026-12-23",
+        "contactor_type": "Mock", "feedback_checked": True,
+        "neutral_not_switched": True}
+    await save("contactor", {"contactor_switch": "input_boolean.contactor"})
+    with pytest.raises(ServiceValidationError):  # no feedback at all
+        await ha.call("confirm_phase_commissioning", **evidence)
+    for phase, volts in (("l2", "231"), ("l3", "229")):
+        ha.hass.states.async_set(f"sensor.{phase}", volts, {"unit_of_measurement": "V"})
+    charger = {
+        "charger_enable": "input_boolean.enable",
+        "charger_current": "input_number.current",
+        "charger_state": "input_select.state", "charger_power": "sensor.wallbox"}
+    await save("charger", {
+        **charger, "voltage_l2": "sensor.l2", "voltage_l3": "sensor.l2"})
+    with pytest.raises(ServiceValidationError):  # the same sensor twice
+        await ha.call("confirm_phase_commissioning", **evidence)
+    await save("charger", {
+        **charger, "voltage_l2": "sensor.l2", "voltage_l3": "sensor.l3"})
+    await ha.call("confirm_phase_commissioning", **evidence)
+    data = entry.runtime_data.data
+    assert entry.runtime_data.release().phase
+    assert data["adapter"]["phase_feedback"] == "voltage"
+    assert data["measured"]["contactor_feedback"]["value"] is True
+    # an auxiliary contact takes over and needs a new acceptance
+    await save("contactor", {
+        "contactor_switch": "input_boolean.contactor",
+        "contactor_feedback": "input_boolean.feedback"})
+    assert not entry.runtime_data.release().phase
+    assert entry.runtime_data.data["measured"]["contactor_feedback"]["value"] is False
+
+
 async def test_open_card_follows_a_reload(ha):
     entry = await ha.setup_product()
     sent = []

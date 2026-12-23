@@ -31,7 +31,7 @@ from .models import (
     from_dict,
     jsonable,
 )
-from .phase_fsm import PhaseSwitch
+from .phase_fsm import PhaseSwitch, feedback_fresh
 from .pipeline import CommandPipeline, CommandSink
 from .planner import PlanRequest, ac_energy_kwh, next_deadline
 from .settings import Settings
@@ -285,7 +285,9 @@ class Engine:
                 bool(self.manual) or "phase_rest" in decision.params):
                 self.fsm.request(decision.phases_target, now)
             elif not self.fsm.busy and not self.fsm.locked:
-                decision.warnings.append("phase_switch_waiting")
+                fresh = feedback_fresh(snap, now, self.settings.max_measurement_age_s)
+                decision.warnings.append(
+                    "phase_switch_waiting" if fresh else "phase_feedback_stale")
         contactor = self.fsm.step(now, snap, self.settings)
         if self.fsm.busy or self.fsm.locked:
             decision.reason = "phase_switching" if self.fsm.busy else "safety_lockout"

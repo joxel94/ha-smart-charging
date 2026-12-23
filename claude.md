@@ -20,7 +20,7 @@
 - Wallbox: **Shelly TopAC Portable EV Charger 11 kW**. API/Entitäten und Firmware am tatsächlichen Gerät prüfen; dokumentierte Funktionen wie Ladestromlimit, Ladefreigabe, Status und Phasentelemetrie sind Kandidaten, keine ungeprüften Zusicherungen für die konkrete Firmware.
 - Ladestrom **konfigurierbar**, Beispiel 6–16 A in 1-A-Schritten; Minimalstrom, Maximalstrom und Schrittweite frei innerhalb verifizierter Hardwaregrenzen.
 - **L1 bleibt angeschlossen**, L2/L3 werden durch externes Schütz mit separatem Shelly geschaltet. Die Umschaltung ist keine eingebaute Wallbox-Funktion.
-- Vor jeder Umschaltung: Laden beenden und sichere elektrische Freigabe unabhängig von HA sicherstellen; Wallbox-Eingangsspannungen L2/L3 sind nur **zusätzliche Plausibilisierung**, keine sicherheitsgerichtete Rückmeldung.
+- Vor jeder Umschaltung: Laden beenden und sichere elektrische Freigabe unabhängig von HA sicherstellen; Wallbox-Eingangsspannungen L2/L3 plausibilisieren den Hilfskontakt und ersetzen ihn, wenn keiner zugeordnet ist. Sie sind keine sicherheitsgerichtete Rückmeldung.
 - **Forecast.Solar** in Home Assistant vorhanden; optionale Hausverbrauchsprognose über **HA Power Predictor** oder anderen kompatiblen Zeitreihensensor.
 - Beispiel vorhandener Verbrauchssensor: `sensor.hausverbrauch`; gefilterter Sensor: `sensor.hausverbrauch_geglaettet`. Keine feste Bindung an diese Namen.
 - Keine Hausbatterie und keine dynamischen Tarife im Produktumfang.
@@ -137,7 +137,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 - Externe Umschaltung über Shelly + Schütz für L2/L3; L1 bleibt wie beschrieben angeschlossen.
 - Zustände: `IDLE`, `STOP_REQUESTED`, `WAIT_STOP`, `VERIFY_HARDWARE_SAFE`, `SWITCH_CONTACTOR`, `VERIFY_CONTACTOR`, `SETTLE`, `RESUME`, `FAULT_LOCKOUT`.
 - Ladefreigabe aus, Stop bestätigen, geeignete Schützstellungsrückmeldung und, falls zugeordnet, die externe Verriegelung prüfen, erst dann Schützbefehl; danach Stellung und Phasenspannungen plausibilisieren, Sicherheitswartezeit und erneute Ladefreigabe.
-- **Keine reale automatische Phasenumschaltung ohne dokumentierte Elektrofachkraftprüfung und echte Schützrückmeldung.** Eine unabhängige elektrische Verriegelung ist optional. Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie weist die Abnahme darauf hin, dass nur die Software vor dem Schalten unter Last schützt. 0 W und Phasenspannungen allein genügen nicht. N/PE dürfen nicht als Schaltphasen behandelt werden.
+- **Keine reale automatische Phasenumschaltung ohne dokumentierte Elektrofachkraftprüfung und Rückmeldung der Schützstellung.** Die Rückmeldung kommt vom Hilfskontakt oder, falls keiner zugeordnet ist, aus aktuellen Spannungen L2/L3 der Wallbox (beide ab 180 V = 3P, beide bis 50 V = 1P, sonst Sperre; nicht älter als das maximale Messwertalter, nach dem Schalten neu gemessen). Eine unabhängige elektrische Verriegelung ist optional. Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie weist die Abnahme darauf hin, dass nur die Software vor dem Schalten unter Last schützt. 0 W allein genügt nicht als Nachweis des Ladestopps. N/PE dürfen nicht als Schaltphasen behandelt werden.
 - Fehlende/stale Messwerte, Kommunikationsverlust, falsche Rückmeldung, Restart während Wechsel → keine ungesicherte Freigabe, persistente Fehlersperre, manuelle Quittierung nach Prüfung.
 - Produktive Ladestromregelung bei fester, verifizierter Phase soll unabhängig davon nutzbar sein, sofern alle übrigen Voraussetzungen erfüllt sind.
 
