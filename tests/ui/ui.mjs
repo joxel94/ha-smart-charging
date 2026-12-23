@@ -105,6 +105,17 @@ const parts = {
       });
       await page.waitForTimeout(800);
       await layout(card, name); await shot(page, `${name}-card`);
+      // charged energy by origin: collapsed at first, then four rows that add up
+      const energy = card.locator("#energy"), toggle = energy.locator("button");
+      assert.equal(await energy.locator("table").count(), 0);
+      await toggle.click();
+      await energy.locator("tbody tr", { hasText: "Insgesamt" }).waitFor();
+      const totals = await card.evaluate((host) => host.view.energy);
+      for (const [label, part] of [["Heute", totals.day], ["Dieser Monat", totals.month], ["Insgesamt", totals.total]])
+        assert.equal((await energy.locator("tr", { hasText: label }).locator("td").first().innerText()).trim(), part.pv.toFixed(1).replace(".", ","), label);
+      await layout(card, `${name}: energy`); await energy.scrollIntoViewIfNeeded(); await shot(page, `${name}-energy`);
+      await toggle.click();
+      await energy.locator("table").waitFor({ state: "detached" });
       await card.locator('.actions [data-open="plan"]').click();
       await card.locator("#plan-preview .mark").first().waitFor(); await close(card);
       for (const dialog of ["plan", "why", "commands", "settings"]) {

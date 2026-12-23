@@ -69,6 +69,8 @@ Bei Unstimmigkeiten sperrt die Integration das Laden dauerhaft, auch über Neust
 
 **Phasen (Automatisch):** Lädt nichts mehr, geht das Schütz nach 2 Minuten auf eine Phase zurück. Vor jedem Start wird zuerst die passende Phasenzahl gewählt, dann erst geladen. Ohne laufende Ladung liegt zwischen zwei Wechseln mindestens 1 Minute, während einer Ladung sind es 15 Minuten. Alle Zeiten sind einstellbar. Eine fest gewählte Phasenzahl bleibt unverändert.
 
+**Geladene Energie:** Die Karte zeigt unter „Geladene Energie“, wie viele kWh aus PV und aus dem Netz ins Auto gingen: für diese Ladung, heute, diesen Monat und insgesamt. Die Sensoren „Geladen aus PV“ und „Geladen aus dem Netz“ zählen fortlaufend, auch ohne aktivierte Regelung und für alle Fahrzeuge zusammen. Als Netzstrom gilt der Bezug am Netzanschluss während des Ladens, das Haus wird also zuerst mit Sonne versorgt. Energie unbekannter Herkunft, etwa nach einem Ausfall, zählt als Netz.
+
 **Mindest-PV-Anteil:** Bei 100 % lädt das Auto nur mit Überschuss. Darunter darf Netzstrom bis zum nächsten Ladeschritt ergänzen. Bei 0 % genügt jeder Überschuss über 0. Als Überschuss zählt, was nach Hausverbrauch und Netzreserve (Standard 200 W) übrig bleibt.
 
 **PV-Anteil automatisch:** Senkt den Anteil alle 5 Minuten so weit, bis der nächste Ladeplan laut Prognose ohne Netzladefenster auskommt. Reicht der Überschuss allein, bleibt es bei 100 %. Reicht auch 0 % nicht, gilt 0 %, und jede Sonne wird genutzt. Ohne aktiven Ladeplan, oder wenn dessen Ziel erreicht ist, gilt der von Hand eingestellte Mindest-PV-Anteil. Der Schalter steht in den Einstellungen und in der Planvorschau, die Begründung unter „Warum?“. Ohne brauchbare Prognose gilt der Regler.

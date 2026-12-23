@@ -190,6 +190,12 @@
       "session_energy": {
         "name": "Session-Energie"
       },
+      "charged_pv": {
+        "name": "Geladen aus PV"
+      },
+      "charged_grid": {
+        "name": "Geladen aus dem Netz"
+      },
       "session_duration": {
         "name": "Ladedauer"
       },

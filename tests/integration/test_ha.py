@@ -41,7 +41,13 @@ async def test_setup_entities_and_observation_mode(ha):
     hass, calls = ha.hass, device_calls(ha.hass)
     registry = er.async_get(hass)
     entities = er.async_entries_for_config_entry(registry, entry.entry_id)
-    assert len(entities) >= 25
+    assert len(entities) >= 27
+    for name in ("charged_pv", "charged_grid"):
+        entity = next(e for e in entities if e.unique_id.endswith(name))
+        state = hass.states.get(entity.entity_id)
+        assert float(state.state) == 0
+        assert state.attributes["state_class"] == "total_increasing"
+        assert state.attributes["unit_of_measurement"] == "kWh"
     for entity in entities:
         assert hass.states.get(entity.entity_id) is not None, entity.entity_id
     await ha.call("set_mode", mode="fast")

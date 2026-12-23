@@ -2,10 +2,11 @@
 
 import json
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from custom_components.ha_smart_charging.core.energy import EnergySplit
 from custom_components.ha_smart_charging.core.engine import Engine, EngineError
 from custom_components.ha_smart_charging.core.models import (
     ChargePlan,
@@ -647,6 +648,47 @@ async def test_restart_keeps_state_but_not_open_confirmation():
     assert eng.pipeline.journal[0].error == "restart"
     assert eng.dump()["vehicles"] == data["vehicles"]
     json.dumps(eng.view(p.now))
+
+
+async def test_energy_is_split_into_pv_and_grid():
+    p = Plant(pv_share_pct=0, smoothing_s=0, start_delay_s=10)
+    p.phases = 1
+    p.pv = p.house + 690  # half of 1380 W
+    await p.run(3600)
+    e = p.eng.energy
+    assert p.kwh > 1.3 and e.pv_kwh + e.grid_kwh == pytest.approx(p.eng.meter.total_kwh)
+    assert e.pv_kwh == pytest.approx(e.grid_kwh, rel=0.02)
+    session = p.eng.view(p.now)["session"]
+    assert session["pv_kwh"] == pytest.approx(e.pv_kwh, abs=0.002)
+    # kept over a restart, unplugging does not change it
+    before = p.eng.view(p.now)["energy"]
+    data, p.eng = p.eng.dump(), Engine("cp1")
+    p.eng.load(data, p.now)
+    p.plugged = False
+    await p.run(20)
+    after = p.eng.view(p.now)["energy"]
+    assert after["total"]["pv"] == pytest.approx(before["total"]["pv"], abs=0.01)
+    assert after["since"] == before["since"]
+
+
+def test_energy_split_steps_days_and_gaps():
+    e, t = EnergySplit(), datetime(2026, 12, 30, 23, 58, tzinfo=UTC)
+    # the counter moves once a minute: the share is that of the whole minute
+    for grid in (0, 0, 0, 1000, 1000, 1000):
+        assert e.add(t, 10, 0, 1000, grid) == 0
+    assert e.add(t, 0, 0.4, 1000, 1000) == pytest.approx(0.2)
+    # nothing charged any more: the last step of the counter keeps the share
+    assert e.add(t, 10, 0.1, 0, 0) == pytest.approx(0.05)
+    # feeding in does not make more than 100 %, missing grid data is no sun
+    assert e.add(t, 10, 0.1, 1000, -5000) == pytest.approx(0.1)
+    e.add(t + timedelta(minutes=5), 10, 0.1, 1000, 1000)
+    assert (e.day, e.month) == ("2026-12-31", "2026-12")
+    assert e.day_pv_kwh == 0 and e.day_grid_kwh == pytest.approx(0.1)
+    assert e.month_pv_kwh == pytest.approx(0.35)
+    # after an outage the origin is unknown and counts as grid
+    assert e.add(t + timedelta(days=2), 9000, 3.0, 1000, -5000) == 0
+    assert e.month == "2027-01" and e.month_grid_kwh == pytest.approx(3.0)
+    assert e.pv_kwh == pytest.approx(0.35) and e.grid_kwh == pytest.approx(3.35)
 
 
 async def test_restart_continues_running_session():

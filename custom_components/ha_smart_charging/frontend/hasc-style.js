@@ -18,6 +18,9 @@ button{min-height:44px;border:1px solid var(--line);background:var(--card);borde
 button:hover{background:var(--card2)}
 button:disabled{opacity:.5;cursor:not-allowed}
 button.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.fold{flex-direction:column;align-items:flex-start;gap:2px;padding:4px 0 4px 22px;position:relative;text-align:left}
+.fold::before{content:"▸";position:absolute;left:0;top:4px;color:var(--muted)}
+.fold[aria-expanded=true]::before{content:"▾"}
 button.icon{width:44px;padding:0;flex:none}
 button.plain{background:none;border-color:transparent}
 button.danger{color:var(--bad)}

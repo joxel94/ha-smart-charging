@@ -195,11 +195,19 @@ export class HascBase extends HTMLElement {
         <div class="stat"><span class="muted">${t("power")}</span><b>${this.big(this.reading("power_w"))}</b></div>
         <div class="stat"><span class="muted">${t("energy")}</span><b>${this.n(s?.kwh, 1)} <small>kWh</small></b>${s?.kwh > 0.05 ? `<span class="muted">${this.n((100 * s.pv_kwh) / s.kwh)} % ${t("solar")}${s.estimated ? `, ${t("estimated")}` : ""}</span>` : ""}</div>
         <div class="stat"><span class="muted">${t("duration")}</span><b>${this.span(s?.charging_s)} <small>h</small></b></div></div>
-      ${this.vehicleBox()}${this.planRow()}${this.statusBox()}
+      ${this.vehicleBox()}${this.planRow()}${this.statusBox()}${this.energyBox()}
       <div class="actions"><button data-open="plan">${t("plan")}</button><button data-open="settings">${t("settings")}</button><button data-open="why">${t("why")}</button><button data-open="commands">${t("commands")}</button></div>
       ${v.override ? "" : `<button data-open="override" ${v.mode === "off" ? "disabled" : ""}>${t("fast_until")} …</button>`}
       ${this.message && !this.open ? `<div class="toast" role="status">${esc(this.message)}</div>` : ""}
     </section>`;
+  }
+  // Where the charged energy came from. Counted since the version that introduced it.
+  energyBox() {
+    const { view: v, t } = this, e = v.energy, s = v.session, open = !!this.ui.energy;
+    const row = (label, pv, grid) => { const sum = pv + grid; return `<tr><th scope="row">${label}</th><td class="num">${this.n(pv, 1)}</td><td class="num">${this.n(grid, 1)}</td><td class="num">${sum > 0.05 ? `${this.n((100 * pv) / sum)} %` : "–"}</td></tr>`; };
+    const since = e.since ? new Date(e.since).toLocaleDateString(this.lang, { timeZone: v.timezone, day: "2-digit", month: "2-digit", year: "numeric" }) : "–";
+    return `<div class="box" id="energy"><button class="plain fold" data-act="energy_menu" aria-expanded="${open}"><span>${t("energy_origin")}</span><span class="muted num">${t("this_day")}: ${this.n(e.day.pv, 1)} ${t("pv")} · ${this.n(e.day.grid, 1)} ${t("grid")} kWh</span></button>
+      ${open ? `<table><thead><tr><th>kWh</th><th>${t("pv")}</th><th>${t("grid")}</th><th>${t("sun_part")}</th></tr></thead><tbody>${s ? row(t("this_session"), s.pv_kwh, Math.max(0, s.kwh - s.pv_kwh)) : ""}${row(t("this_day"), e.day.pv, e.day.grid)}${row(t("this_month"), e.month.pv, e.month.grid)}${row(t("in_total"), e.total.pv, e.total.grid)}</tbody></table><p class="muted">${t("energy_since", { date: since })}</p>` : ""}</div>`;
   }
   modeBox() {
     const { view: v, t } = this, open = this.ui.smartMenu ?? (v.mode === "smart" && v.continuous !== "off");
@@ -718,6 +726,7 @@ export class HascBase extends HTMLElement {
       case "tab": this.ui.tab = el.dataset.tab; this.ui.seq++; return this.render();
       case "filter": this.ui[el.dataset.key] = el.value; return this.render();
       case "set_mode": return this.run("set_mode", { mode });
+      case "energy_menu": this.ui.energy = !this.ui.energy; return this.render();
       case "smart_menu": this.ui.smartMenu = el.getAttribute("aria-expanded") !== "true"; return this.render();
       case "set_continuous":
         if (await this.run(name, { value: el.dataset.choice }) && this.view.mode !== "smart" && el.dataset.choice !== "off") await this.run("set_mode", { mode: "smart" });

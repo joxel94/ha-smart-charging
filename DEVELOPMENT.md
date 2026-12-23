@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 23.12.2026, Version 2.2.2. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
+Stand 23.12.2026, Version 2.3.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
 
 | Bereich | Implementiert | Unit-getestet | In HA getestet | An Hardware geprüft |
 |---|---|---|---|---|
@@ -11,6 +11,7 @@ Stand 23.12.2026, Version 2.2.2. „In HA“ heißt: Home Assistant 2026.12.3 in
 | Energiefluss | ja | ja | ja | nein |
 | Ladeplan-Dialog mit Zeilen, Vorschau, Markierung für jetzt und Abfahrt | ja | ja | ja, Desktop und Handy | entfällt |
 | Mindestladung pro Fahrzeug, auch im Ladeplan | ja | ja | ja, virtuelle Wallbox | nein |
+| Geladene Energie nach PV und Netz (Tag, Monat, gesamt) | ja | ja | ja | nein |
 | Automatischer PV-Anteil (höchster Anteil ohne Netzladefenster) | ja | ja | Anzeige und Berechnung, nicht über einen ganzen Tag | nein |
 | Ladepläne, Sommerzeit, Netzstart | ja | ja | Berechnung ja, Netzladen bis zum Ziel nur im Unit-Test | nein |
 | Endzeitregler 15/16 A | ja | ja | nur im Unit-Test | nein |
@@ -61,7 +62,7 @@ tests/ui/run.sh e2e.mjs long  # zusätzlich Phasenwechsel während der Ladung (r
 
 `tests/integration` startet das echte Home Assistant, weil `pytest-homeassistant-custom-component` noch nicht zu 2026.12 passt.
 
-Letzter Lauf am 23.12.2026: 134 Unit-Tests, 17 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
+Letzter Lauf am 23.12.2026: 136 Unit-Tests, 17 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
 
 Die Inbetriebnahme in der Testinstanz ist mit Platzhaltern für die virtuelle Wallbox ausgefüllt und belegt nichts über echte Hardware.
 

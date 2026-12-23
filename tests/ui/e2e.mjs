@@ -95,6 +95,9 @@ await call(D, "set_mode", { mode: "smart" });
 await until("charging with 16 A on one phase", () => target(16), 60);
 await card.locator(".badge.good", { hasText: "Steuert" }).waitFor();
 assert.equal(await state("binary_sensor.garage_virtuell_problem"), "off");
+const charged = async () => ({ pv: Number(await state("sensor.garage_virtuell_geladen_aus_pv")), grid: Number(await state("sensor.garage_virtuell_geladen_aus_dem_netz")) });
+await until("energy from PV is counted", async () => (await charged()).pv > 0.02);
+const sunny = await charged();
 
 execFileSync("docker", ["restart", process.env.HA_CONTAINER || "ha-smart-charging-test"]);
 await until("Home Assistant restarted", async () => { try { return (await state("select.garage_virtuell_betriebsart")) === "smart"; } catch { return false; } }, 60);
@@ -128,6 +131,9 @@ await manual.scrollIntoViewIfNeeded(); await shot("manual-phases");
 await press("end_manual");
 await page.keyboard.press("Escape");
 await until("the control takes over again", async () => (await contactor(true)) && (await target(16)), 150);
+const mixed = await charged(); // charged with too little sun in between
+assert(mixed.pv >= sunny.pv && mixed.grid > sunny.grid + 0.02, `charged energy: ${JSON.stringify([sunny, mixed])}`);
+console.log("ok   energy from the grid is counted, both kept after the restart");
 if (process.argv[2] === "long") { // waits for the real minimum pause of five minutes
   await settings({ phase_mode: "1" });
   await until("phases changed while charging", () => contactor(false), 390);

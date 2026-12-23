@@ -11,6 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .controller import Controller
+from .energy import EnergySplit
 from .forecast import ErrorTracker, ForecastSeries
 from .models import (
     ChargePlan,
@@ -95,6 +96,7 @@ class Engine:
         self.continuous_once = False
         self.session: ChargeSession | None = None
         self.meter = EnergyMeter()
+        self.energy = EnergySplit()
         self.errors = ErrorTracker()
         self.fsm = PhaseSwitch()
         self.pipeline = CommandPipeline(charge_point)
@@ -258,7 +260,10 @@ class Engine:
         gained = self.meter.update(now, snap, power)
         self._forecast_quality(now, snap)
         self._track_soc(now, snap)
-        self._track_session(now, snap, min(120.0, max(0.0, dt)), gained, power)
+        solar = self.energy.add(
+            now.astimezone(self.tz), max(0.0, dt), gained, power,
+            number(snap.grid_w, now, self.settings.max_measurement_age_s))
+        self._track_session(now, snap, min(120.0, max(0.0, dt)), gained, solar)
         self._expire(now)
         self._check_min()
         self._track_manual(now, snap)
@@ -350,7 +355,7 @@ class Engine:
 
     def _track_session(
         self, now: datetime, snap: Snapshot, dt: float, gained: float,
-        power: float | None,
+        solar: float,
     ) -> None:
         connected = self.is_connected(snap)
         if connected is None:
@@ -367,10 +372,7 @@ class Engine:
             self.session = ChargeSession(now, self.meter.total_kwh - gained)
         if snap.charger_state.value == ChargerState.CHARGING:
             self.session.charging_s += dt
-            grid = number(snap.grid_w, now, self.settings.max_measurement_age_s)
-            if power and grid is not None:
-                solar = max(0.0, min(1.0, (power - max(0.0, grid)) / power))
-                self.session.pv_kwh += gained * solar
+        self.session.pv_kwh += solar
 
     def _expire(self, now: datetime) -> None:
         o = self.override
@@ -593,7 +595,8 @@ class Engine:
             "manual": self.manual,
             "continuous": "once" if self.continuous_once
             else "always" if self.continuous else "off",
-            "flow": self.flow(now), "session": session, "soc": self.soc,
+            "flow": self.flow(now), "session": session, "energy": self.energy.view(),
+            "soc": self.soc,
             "soc_estimate": None if self.planning_soc is None
             else round(self.planning_soc, 1),
             "soc_limit": self.soc_limit(self.snapshot), "below_min": self.below_min,
@@ -622,7 +625,7 @@ class Engine:
             "vehicle_id": self.vehicle_id, "plans": list(self.plans.values()),
             "guest": self.guest, "guest_profiles": self.guest_profiles,
             "override": self.override, "manual": self.manual,
-            "session": self.session, "meter": self.meter,
+            "session": self.session, "meter": self.meter, "energy": self.energy,
             "continuous_once": self.continuous_once,
             "forecast_errors": self.errors.errors, "phase": self.fsm,
             "settings": self.settings.as_dict(), "journal": self.pipeline.journal,
@@ -650,6 +653,8 @@ class Engine:
         self.continuous_once = bool(data.get("continuous_once"))
         if data.get("meter"):
             self.meter = from_dict(EnergyMeter, data["meter"])
+        if data.get("energy"):
+            self.energy = from_dict(EnergySplit, data["energy"])
         self.errors.errors = list(data.get("forecast_errors", []))
         self.soc, self.soc_meter = data.get("soc"), data.get("soc_meter", 0.0)
         self.pipeline.load_journal(data.get("journal", []))

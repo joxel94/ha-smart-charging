@@ -156,7 +156,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 
 1. **Kopfzeile:** Ladepunktname, Verbindung, Betriebsbadge, Einstellungs-Icon.
 2. **Segmentsteuerung:** `Aus | Smart | Schnell`; Dauerhaft laden als Menü am Smart-Knopf. Darüber der aktuelle Energiefluss: PV und Netz nach Haus, Auto und Einspeisung.
-3. **Kennzahlenzeile:** Ladeleistung, Session-kWh, Ladedauer.
+3. **Kennzahlenzeile:** Ladeleistung, Session-kWh, Ladedauer. Aufklappbar darunter: geladene Energie aus PV und Netz für diese Ladung, heute, Monat und insgesamt.
 4. **Fahrzeugbereich:** Fahrzeug-Selector mit gespeicherten Autos und `Gast laden`, Name, SOC/Limit, Ladefortschrittsbalken (nur bei verifiziertem SOC), optional Reichweite.
 5. **Planzeile:** Ziel-SOC oder Gast-kWh, Abfahrt/Endzeit, prognostizierte Fertigstellung, Status `im Plan | gefährdet | nicht erreichbar`.
 6. **Regelstatus:** `1P/3P`, Sollstrom A, tatsächlicher Strom A, PV-Anteil %, Netzleistung, Erklärung in einem Satz, nächste Aktion.
