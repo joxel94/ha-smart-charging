@@ -146,6 +146,23 @@ async def test_flow_is_balanced():
     assert p.eng.flow(p.now)["pv_w"] == 8000
 
 
+@pytest.mark.parametrize(("grid", "pv", "car", "expected"), [
+    (514, 3, 9334, (3, 514, 0, 517, 0)),  # stopped, the charger reports it later
+    (9800, 3, 9334, (3, 9800, 469, 9334, 0)),
+    (-2000, 5000, 2500, (5000, 0, 500, 2500, 2000)),
+    (-2000, 1500, 0, (2000, 0, 0, 0, 2000)),  # PV reading is late
+    (400, -5, 0, (0, 400, 400, 0, 0)),
+])
+async def test_flow_shows_the_measured_sun(grid, pv, car, expected):
+    p = Plant()
+    p.override = {key: Reading.ok(float(value), p.now) for key, value in
+                  (("grid_w", grid), ("pv_w", pv), ("power_w", car))}
+    await p.run(10)
+    f = p.eng.flow(p.now)
+    assert tuple(f[k] for k in ("pv_w", "import_w", "house_w", "car_w", "export_w")) == (
+        pytest.approx(expected))
+
+
 async def test_no_forced_grid_charging_without_plan():
     p = Plant()
     await p.run(3600)
@@ -579,20 +596,6 @@ async def test_guest_prepared_before_plugging_in():
     p.eng.start_guest(p.now)
     await p.run(30)
     assert p.eng.guest is not None
-
-
-async def test_override_ends_and_replans():
-    p = Plant()
-    p.eng.start_override(p.now, p.now + timedelta(minutes=10), None)
-    add_plan(p, 9, 80)
-    await p.run(300)
-    assert p.enabled and p.amps == 16
-    assert "override_conflicts_plan" in p.d.warnings
-    await p.run(330)
-    assert not p.enabled and p.eng.override is None and p.eng.mode is Mode.SMART
-    p.eng.set_mode(Mode.OFF)
-    with pytest.raises(EngineError, match="mode_off"):
-        p.eng.start_override(p.now, None, 5)
 
 
 # -- commands -----------------------------------------------------------------
@@ -1150,10 +1153,8 @@ def test_limit_time_adds_plan_and_sun():
     boost = run(5.5, dark, boost_kwh=5.5)
     assert boost.at == now + timedelta(minutes=30)
     fast = LimitForecast(80, 20, "fast")
-    fast = forecast_limit(fast, slots, dark, max_w=10000, kwh_per_pct=0.6, soc=50,
-                          fast_until=now + timedelta(minutes=50))
-    assert fast.at is None
-    assert fast.soc_end == pytest.approx(50 + 10 * 5 / 6 / 0.6, abs=0.1)
+    fast = forecast_limit(fast, slots, dark, max_w=10000, kwh_per_pct=0.6, soc=50)
+    assert fast.at == now + timedelta(hours=2)
 
 
 def voltage_plant(**kw) -> Plant:
@@ -1333,6 +1334,39 @@ async def test_manual_keeps_limits():
     p.eng.set_manual(p.now, enable=True, current_a=13)
     await p.run(60)
     assert p.amps == 7  # (5500 - 300) / 690
+
+
+async def test_changes_by_hand_are_the_test_of_the_phases():
+    p = phase_plant()
+    p.eng.mode = Mode.OFF
+    await p.run(200)
+    done = []
+
+    async def switch(phases: int) -> None:
+        p.eng.set_manual(p.now, phases=phases)
+        for _ in range(20):
+            await p.run(10)
+            done.append(p.eng.phase_tested)
+
+    p.eng.start_manual(p.now)
+    await switch(3)
+    await switch(1)
+    assert [x for x in done if x] == [3, 1]
+    done.clear()
+    p.stuck = True  # the contactor does not follow
+    await switch(3)
+    assert p.eng.fsm.locked and not any(done)
+
+
+async def test_automatic_changes_are_no_test():
+    p = phase_plant()
+    p.eng.set_mode(Mode.FAST)
+    p.contactor, p.phases = False, 1
+    seen = []
+    for _ in range(40):
+        await p.run(10)
+        seen.append(p.eng.phase_tested)
+    assert p.phases == 3 and not any(seen)
 
 
 async def test_manual_never_starts_again_on_its_own():

@@ -32,32 +32,39 @@ Der Netzsensor muss mindestens alle 90 s einen Wert melden (einstellbar), sonst 
 
 ## Inbetriebnahme
 
-1. Prüfen, ob Messwerte und berechnete Befehle plausibel sind (Karte → **Befehle**). Gesendet wird noch nichts.
+1. Prüfen, ob Messwerte und berechnete Befehle plausibel sind (Karte → **Warum?** → **Befehle ansehen**). Gesendet wird noch nichts.
 2. Stromgrenzen, Ladestopp und Rückmeldungen an der Wallbox prüfen, am einfachsten mit dem Handbetrieb.
 3. Auf der Karte **Regelung aktivieren** drücken und die drei Prüfungen bestätigen. Ab dann wird die Wallbox geregelt.
 
-Unter **Einstellungen → Ladepunkt** schaltet derselbe Knopf die Regelung wieder aus.
+Unter **Einstellungen → Inbetriebnahme** schaltet derselbe Knopf die Regelung wieder aus.
 
 Ändern sich Firmware, Adapter oder Zuordnung, schaltet sich die Regelung ab, bis du sie erneut aktivierst.
 
 ### Handbetrieb
 
-Unter **Einstellungen → Ladepunkt → Handbetrieb** lassen sich Laden, Sollstrom und Phasen einzeln testen, auch bevor die Regelung aktiviert ist. Die Tabelle zeigt Soll, Ist und Bestätigung, darunter stehen Leistung, Spannung und Strom je Phase.
+Unter **Einstellungen → Inbetriebnahme → Handbetrieb** lassen sich Laden, Sollstrom und Phasen einzeln testen, auch bevor die Regelung aktiviert ist. Die Tabelle zeigt Soll, Ist und Bestätigung, darunter stehen Leistung, Spannung und Strom je Phase.
 
 - Der Handbetrieb sendet **echte Befehle**. Andere Steuerungen wie evcc vorher abschalten. Nur Administratoren können ihn starten.
 - Der Sollstrom lässt sich ohne Laden testen. Laden braucht ein verbundenes Auto. Das Ladelimit der Karte gilt hier nicht.
-- Stromgrenzen, Netzgrenze und Sicherheitssperre gelten weiter. Phasen lassen sich erst nach der Abnahme des Schützes schalten, mit demselben sicheren Ablauf und mindestens 1 Minute Abstand.
+- Stromgrenzen, Netzgrenze und Sicherheitssperre gelten weiter. Phasen schaltet er mit demselben sicheren Ablauf wie die Regelung und mindestens 1 Minute Abstand. Voraussetzung ist ein zugeordnetes Schütz mit Rückmeldung.
 - Er endet mit **Handbetrieb beenden**, bei Wahl von Aus, Smart oder Schnell, bei einem Fahrzeugwechsel, nach einem Neustart oder nach 15 Minuten ohne Eingabe. Dabei wird das Laden gestoppt. Das Schütz bleibt in seiner Stellung, bis die Regelung es wieder steuert.
 
 ### Wartezeiten und Ladelimit
 
 - **Als Nächstes** zählt jede laufende Wartezeit herunter, das nächste Ereignis zuerst: Start und Pause beim PV-Laden, Phasenwechsel, Mindestabstände, Bestätigungen der Wallbox. „Spätestens“ heißt, dass es auch früher weitergehen kann.
 - **Nach einem Wechsel** von Betriebsart, Dauerhaft laden oder Phasenwahl darf die Phasenzahl einmal ohne die langen Wartezeiten wechseln. Es bleiben die kurze Pause von 1 Minute zwischen zwei Schaltungen, die Prüfung, ob sich der Wechsel lohnt, und die ganze Schrittkette mit Ladestopp und Rückmeldung.
-- **Ladelimit erreicht** zeigt die voraussichtliche Uhrzeit, wenn alles so bleibt. Die Rechnung nutzt Betriebsart, Dauerhaft laden, Ladeplan, PV-Prognose und die gemessene Ladeleistung. Tage nach dem Ende der Prognose werden wie der Vortag angenommen. Für Gäste und ohne Ladestand gibt es keine Angabe.
+- **Bis zum Ladelimit** zeigt die voraussichtliche Uhrzeit, wenn alles so bleibt. Die Rechnung nutzt Betriebsart, Dauerhaft laden, Ladeplan, PV-Prognose und die gemessene Ladeleistung. Tage nach dem Ende der Prognose werden wie der Vortag angenommen. Für Gäste und ohne Ladestand gibt es keine Angabe.
 
 ### Phasenumschaltung
 
-L2/L3 schaltet ein externes Schütz über einen eigenen Shelly. Voraussetzungen sind die Prüfung durch eine Elektrofachkraft und eine Rückmeldung der Schützstellung. Sie kommt von einem Hilfskontakt oder, wenn keiner zugeordnet ist, aus den Spannungen L2 und L3 der Wallbox: ab 180 V auf beiden gilt 3-phasig, bis 50 V auf beiden 1-phasig, alles andere sperrt. Die Spannungen dürfen nicht älter als das maximale Messwertalter sein und müssen nach dem Schalten neu gemessen sein. Ein Hilfskontakt ist die bessere Wahl, weil sich beide Signale dann gegenseitig prüfen. Dazu kommt eine dokumentierte Abnahme. Eine unabhängige elektrische Verriegelung ist optional und empfohlen: Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie schützt nur die Software vor dem Schalten unter Last, indem sie vorher den Ladestopp prüft. **Sie ersetzt keine Schutzeinrichtung.** Shelly hat das externe Schalten von L2/L3 nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Abnahme bleibt die Stromregelung mit fester Phasenzahl nutzbar.
+L2/L3 schaltet ein externes Schütz über einen eigenen Shelly. Die Verdrahtung gehört in die Hand einer Elektrofachkraft. Voraussetzung ist eine Rückmeldung der Schützstellung. Sie kommt von einem Hilfskontakt oder, wenn keiner zugeordnet ist, aus den Spannungen L2 und L3 der Wallbox: ab 180 V auf beiden gilt 3-phasig, bis 50 V auf beiden 1-phasig, alles andere sperrt. Die Spannungen dürfen nicht älter als das maximale Messwertalter sein und müssen nach dem Schalten neu gemessen sein. Ein Hilfskontakt ist die bessere Wahl, weil sich beide Signale dann gegenseitig prüfen. Eine unabhängige elektrische Verriegelung ist optional und empfohlen: Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie schützt nur die Software vor dem Schalten unter Last, indem sie vorher den Ladestopp prüft. **Sie ersetzt keine Schutzeinrichtung.** Shelly hat das externe Schalten von L2/L3 nicht bestätigt, die Nutzung liegt in eigener Verantwortung. Ohne Phasenumschaltung bleibt die Stromregelung mit fester Phasenzahl nutzbar.
+
+So aktivierst du sie unter **Einstellungen → Inbetriebnahme**:
+
+1. **Handbetrieb starten** und einmal auf 3-phasig und einmal auf 1-phasig schalten. Jede Stellung, die richtig zurückgemeldet wurde, bekommt einen Haken.
+2. **Phasenumschaltung aktivieren** drücken. Erst danach schaltet die Regelung selbst um.
+
+Ändert sich die Zuordnung des Schützes, sind Test und Aktivierung erneut nötig. Eine Abnahme aus Version 2.6 oder älter gilt weiter.
 
 Bei Unstimmigkeiten sperrt die Integration das Laden dauerhaft, auch über Neustarts hinweg, bis die Sperre nach Prüfung quittiert wird.
 
@@ -67,7 +74,6 @@ Bei Unstimmigkeiten sperrt die Integration das Laden dauerhaft, auch über Neust
 - **Smart**: PV-Überschuss, und Netzstrom nur, wenn ein Ladeplan ihn braucht, dann so spät wie möglich.
 - **Schnell**: maximal zulässiger Strom.
 - **Dauerhaft laden** (Pfeil am Smart-Knopf): Smart ohne Unterbrechung, mindestens mit Minimalstrom, auch aus dem Netz. „Nur 1×“ gilt bis zum Abstecken, „Immer“ wird für das Fahrzeug gespeichert.
-- **Schnell laden bis …**: maximaler Strom bis zu einer Endzeit oder Energiemenge, danach wieder Smart.
 
 **Ladelimit:** Den Griff auf dem Ladebalken ziehen. Mit Sonne lädt das Auto bis zum Limit. Ein Ladeplan mit höherem Ziel lädt darüber hinaus.
 

@@ -300,7 +300,7 @@ class Controller:
         s, vehicle, soc = eng.settings, eng.vehicle, eng.planning_soc
         limit = eng.soc_limit(snap)
         if (vehicle is None or eng.guest or soc is None or soc >= limit or eng.manual
-                or self.limit_latched or (d.mode is Mode.OFF and not eng.override)
+                or self.limit_latched or d.mode is Mode.OFF
                 or d.enable is None or eng.fsm.locked
                 or snap.charger_state.value == ChargerState.FAULT
                 or eng.is_connected(snap) is not True):
@@ -325,8 +325,9 @@ class Controller:
             ratio = min(1.05, max(0.7, power / (amps * s.voltage_v * d.charge_phases)))
             present = power
         w_per_a, cap = options[-1]
-        fast = eng.override is not None or d.mode is Mode.FAST
-        basis = "fast" if fast else "continuous" if eng.continuous else "smart"
+        basis = "continuous" if eng.continuous else "smart"
+        if d.mode is Mode.FAST:
+            basis = "fast"
         floor = min(w * c.min_a for w, c in options) if eng.continuous else 0.0
         per_pct = ac_energy_kwh(1, 0, vehicle.capacity_kwh, vehicle.efficiency)
         result = LimitForecast(
@@ -339,15 +340,10 @@ class Controller:
         slots = fill_like_yesterday(self._slots(eng, now, now + HORIZON))
         sunny = pv_powers(
             slots, d.pv_share_pct / 100, options, vehicle_w, s.grid_reserve_w)
-        override = eng.override
-        fast_kwh = None
-        if override and override.limit_kwh:
-            fast_kwh = override.limit_kwh + override.start_kwh - eng.meter.total_kwh
         return forecast_limit(
             result, slots, [w * ratio for w in sunny],
             max_w=min(cap.max_a * w_per_a, vehicle_w) * ratio, kwh_per_pct=per_pct,
             soc=soc, boost_kwh=eng.boost_kwh(),
-            fast_until=override.until if override else None, fast_kwh=fast_kwh,
             plan=plan, present_w=present,
             plan_w=min((plan.plan_current_a or cap.max_a) * w_per_a, vehicle_w) * ratio
             if plan else 0.0)
@@ -395,7 +391,7 @@ class Controller:
             return halt("current_range_invalid", "raster")
         if reason := eng.guest_finished(now):
             return halt(reason, "vehicle")
-        smart = eng.override is None and d.mode is Mode.SMART
+        smart = d.mode is Mode.SMART
         if smart and d.plan and d.plan.target_soc is not None:
             if d.plan.target_soc > eng.car_limit(snap):
                 d.warnings.append("plan_above_car_limit")
@@ -409,13 +405,7 @@ class Controller:
                 return halt("limit_reached", "vehicle", action.code, action.at)
 
         amps: float | None
-        if eng.override is not None:
-            amps = cap.max_a
-            d.reason, d.limit = "override", "vehicle"
-            d.next_action = NextAction("override_end", eng.override.until)
-            if d.plan and d.plan.status is not PlanStatus.REACHED:
-                d.warnings.append("override_conflicts_plan")
-        elif d.mode is Mode.FAST:
+        if d.mode is Mode.FAST:
             amps = cap.max_a
             d.reason, d.limit = "fast", "vehicle"
         else:
@@ -670,8 +660,8 @@ class Controller:
             self.up_since = self.down_since = None
             return
         vehicle_phases, vehicle_a, vehicle_w = eng.vehicle_limits()
-        want_grid = d.enable and d.reason in ("plan_grid", "plan_grid_max", "fast",
-                                              "override", "min_soc")
+        want_grid = d.enable and d.reason in (
+            "plan_grid", "plan_grid_max", "fast", "min_soc")
         if want_grid:
             self.up_since = self.down_since = None
             if d.phases_active == 1 and vehicle_phases >= 2 and not self._before_start(

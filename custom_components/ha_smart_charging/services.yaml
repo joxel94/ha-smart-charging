@@ -91,28 +91,6 @@ delete_guest_profile:
       required: true
       selector:
         text:
-start_override:
-  fields:
-    config_entry_id:
-      selector:
-        config_entry:
-          integration: ha_smart_charging
-    limit_kwh:
-      selector:
-        number:
-          min: 0.1
-          max: 200
-          step: 0.1
-          mode: box
-    until:
-      selector:
-        datetime:
-cancel_override:
-  fields:
-    config_entry_id:
-      selector:
-        config_entry:
-          integration: ha_smart_charging
 set_continuous:
   fields:
     config_entry_id:
@@ -327,42 +305,12 @@ activate_control:
       required: true
       selector:
         boolean:
-confirm_phase_commissioning:
+activate_phase_switching:
   fields:
     config_entry_id:
       selector:
         config_entry:
           integration: ha_smart_charging
-    contactor_type:
-      required: true
-      selector:
-        text:
-    date:
-      required: true
-      selector:
-        date:
-    feedback_checked:
-      required: true
-      selector:
-        boolean:
-    interlock_checked:
-      selector:
-        boolean:
-    interlock_description:
-      selector:
-        text:
-    neutral_not_switched:
-      required: true
-      selector:
-        boolean:
-    person:
-      required: true
-      selector:
-        text:
-    reference:
-      required: true
-      selector:
-        text:
 revoke_commissioning:
   fields:
     config_entry_id:

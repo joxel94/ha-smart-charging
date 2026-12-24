@@ -160,15 +160,18 @@ async def test_changed_mapping_voids_release(ha):
     assert not release.control and release.control_reason == "device_changed"
 
 
-async def test_phase_release_needs_independent_signals(ha):
+async def mark_tested(ha, coordinator, *phases: int) -> None:
+    """As if the contactor had been switched and verified in manual operation."""
+    for count in phases:
+        coordinator.engine.phase_tested = count
+        coordinator._record_phase_test()
+    coordinator.engine.phase_tested = None
+
+
+async def test_phase_switching_is_tested_then_activated(ha):
     entry = await ha.setup_product()
-    evidence = {
-        "person": "Elektriker", "reference": "Mock", "date": "2026-12-22",
-        "interlock_description": "Mock",
-        "contactor_type": "Mock", "interlock_checked": True, "feedback_checked": True,
-        "neutral_not_switched": True}
-    with pytest.raises(ServiceValidationError):
-        await ha.call("confirm_phase_commissioning", **evidence)
+    with pytest.raises(ServiceValidationError):  # no contactor
+        await ha.call("activate_phase_switching")
 
     async def contactor(feedback: str, **interlock: str) -> None:
         options = ha.hass.config_entries.options
@@ -181,20 +184,52 @@ async def test_phase_release_needs_independent_signals(ha):
         await ha.hass.async_block_till_done()
 
     await contactor("input_boolean.contactor")
-    with pytest.raises(ServiceValidationError):
-        await ha.call("confirm_phase_commissioning", **evidence)
+    await mark_tested(ha, entry.runtime_data, 1, 3)
+    with pytest.raises(ServiceValidationError):  # feedback is not independent
+        await ha.call("activate_phase_switching")
     await contactor("input_boolean.feedback",
                     contactor_interlock="input_boolean.interlock")
-    without = {k: v for k, v in evidence.items() if not k.startswith("interlock")}
-    with pytest.raises(ServiceValidationError):
-        await ha.call("confirm_phase_commissioning", **without)
-    await ha.call("confirm_phase_commissioning", **evidence)
+    assert entry.runtime_data.phase_tested() == []  # another contactor
+    await mark_tested(ha, entry.runtime_data, 3)
+    with pytest.raises(ServiceValidationError):  # only one position
+        await ha.call("activate_phase_switching")
+    await mark_tested(ha, entry.runtime_data, 1)
+    assert not entry.runtime_data.release().phase  # never on its own
+    await ha.call("activate_phase_switching")
     assert entry.runtime_data.release().phase
-    # the interlock is optional, but removing it voids the acceptance
-    await contactor("input_boolean.feedback")
+    # switched off by hand it can be activated again, the test still counts
+    await ha.call("revoke_commissioning", scope="phase")
     assert not entry.runtime_data.release().phase
-    await ha.call("confirm_phase_commissioning", **without)
+    await ha.call("activate_phase_switching")
+    await ha.hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.release().phase
+    # a changed mapping needs a new test
+    await contactor("input_boolean.feedback")
+    assert entry.runtime_data.release().phase_reason == "phase_hardware_changed"
+    with pytest.raises(ServiceValidationError):
+        await ha.call("activate_phase_switching")
+    # manual operation may switch, that is the test
+    await ha.call("start_manual")
+    assert entry.runtime_data.release().phase
+
+
+async def test_documented_acceptance_of_older_versions_stays_valid(ha):
+    entry = await ha.setup_product()
+    c = entry.runtime_data
+    c.entities.update(contactor_switch="input_boolean.contactor",
+                      contactor_feedback="input_boolean.feedback")
+    c.commissioning["phase"] = {
+        "person": "x", "reference": "y", "fingerprint": c.phase_fingerprint()}
+    assert c.release().phase
+
+
+async def test_button_of_older_versions_is_removed(ha):
+    entry = await ha.setup_product()
+    registry = er.async_get(ha.hass)
+    old = registry.async_get_or_create(
+        "button", "ha_smart_charging", "old", config_entry=entry)
+    await ha.hass.config_entries.async_reload(entry.entry_id)
+    assert registry.async_get(old.entity_id) is None
 
 
 async def test_voltages_replace_the_auxiliary_contact(ha):
@@ -207,13 +242,13 @@ async def test_voltages_replace_the_auxiliary_contact(ha):
         await options.async_configure(flow["flow_id"], data)
         await ha.hass.async_block_till_done()
 
-    evidence = {
-        "person": "Elektriker", "reference": "Mock", "date": "2026-12-23",
-        "contactor_type": "Mock", "feedback_checked": True,
-        "neutral_not_switched": True}
+    async def activate() -> None:
+        await mark_tested(ha, entry.runtime_data, 1, 3)
+        await ha.call("activate_phase_switching")
+
     await save("contactor", {"contactor_switch": "input_boolean.contactor"})
     with pytest.raises(ServiceValidationError):  # no feedback at all
-        await ha.call("confirm_phase_commissioning", **evidence)
+        await activate()
     for phase, volts in (("l2", "231"), ("l3", "229")):
         ha.hass.states.async_set(f"sensor.{phase}", volts, {"unit_of_measurement": "V"})
     charger = {
@@ -223,15 +258,15 @@ async def test_voltages_replace_the_auxiliary_contact(ha):
     await save("charger", {
         **charger, "voltage_l2": "sensor.l2", "voltage_l3": "sensor.l2"})
     with pytest.raises(ServiceValidationError):  # the same sensor twice
-        await ha.call("confirm_phase_commissioning", **evidence)
+        await activate()
     await save("charger", {
         **charger, "voltage_l2": "sensor.l2", "voltage_l3": "sensor.l3"})
-    await ha.call("confirm_phase_commissioning", **evidence)
+    await activate()
     data = entry.runtime_data.data
     assert entry.runtime_data.release().phase
     assert data["adapter"]["phase_feedback"] == "voltage"
     assert data["measured"]["contactor_feedback"]["value"] is True
-    # an auxiliary contact takes over and needs a new acceptance
+    # an auxiliary contact takes over and needs a new test
     await save("contactor", {
         "contactor_switch": "input_boolean.contactor",
         "contactor_feedback": "input_boolean.feedback"})

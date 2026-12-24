@@ -34,8 +34,6 @@ def forecast_limit(
     kwh_per_pct: float,
     soc: float,
     boost_kwh: float = 0.0,
-    fast_until: datetime | None = None,
-    fast_kwh: float | None = None,
     plan: PlanResult | None = None,
     plan_w: float = 0.0,
     present_w: float | None = None,
@@ -53,17 +51,12 @@ def forecast_limit(
             end, power = slot.end, max(pv_w, result.floor_w)
             if index == 0 and present_w is not None:
                 power = present_w
-            fast = result.basis == "fast" and (fast_until is None or begin < fast_until)
             left: float | None = None  # energy after which the power changes
-            if fast and fast_kwh is not None:
-                fast, left = done < fast_kwh - 1e-6, fast_kwh - done
             if done < boost_kwh - 1e-6:
                 power, left = max_w, boost_kwh - done
-            elif fast:
+            elif result.basis == "fast":
                 power = max_w
-                end = min(end, fast_until) if fast_until else end
             else:
-                left = None
                 open_kwh = plan.need_kwh - done if plan else 0.0
                 if plan and open_kwh > 1e-6 and begin < plan.deadline:
                     rest = max(0.0, (plan.soft_end - slot.end).total_seconds() / 3.6e6)

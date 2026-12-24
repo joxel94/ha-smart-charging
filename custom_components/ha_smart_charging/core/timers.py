@@ -38,7 +38,7 @@ def running_timers(eng: Engine, now: datetime) -> list[dict[str, Any]]:
     elif d is not None:
         c, action = eng.controller, d.next_action
         since = {"start_pv": c.pv.start_since, "stop_pv": c.pv.stop_since}
-        latest = action.code in ("override_end", "plan_finish")
+        latest = action.code == "plan_finish"
         add(action.code, action.at, since.get(action.code), latest)
         change = d.params.get("phase_change_at")
         begun = c.up_since or c.down_since or c.idle_since or fsm.last_switch

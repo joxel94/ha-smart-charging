@@ -154,7 +154,6 @@
           "guest_limit_reached": "Guest limit reached",
           "guest_time_over": "Guest time over",
           "limit_reached": "Charge limit reached",
-          "override": "Fast charging until end or limit",
           "fast": "Fast charging",
           "plan_grid": "Plan: grid charging",
           "plan_grid_max": "Plan: grid charging at maximum",
@@ -291,11 +290,6 @@
       "control_active": {
         "name": "Control charger"
       }
-    },
-    "button": {
-      "cancel_override": {
-        "name": "End fast charging until …"
-      }
     }
   },
   "exceptions": {
@@ -320,12 +314,6 @@
     "end_time_in_past": {
       "message": "The end time is in the past."
     },
-    "override_needs_limit": {
-      "message": "Specify an end time or energy limit."
-    },
-    "mode_off": {
-      "message": "Continuous charging is not possible in mode off."
-    },
     "commissioning_missing": {
       "message": "Complete the commissioning first."
     },
@@ -334,9 +322,6 @@
     },
     "phase_hardware_missing": {
       "message": "Contactor switch or feedback (auxiliary contact or voltages L2 and L3) missing or mapped twice."
-    },
-    "interlock_not_checked": {
-      "message": "An interlock is mapped but not checked."
     },
     "no_fault": {
       "message": "There is no lockout."
@@ -369,10 +354,13 @@
       "message": "The current is outside the configured limits."
     },
     "phase_evidence_missing": {
-      "message": "Acceptance of phase switching is not documented."
+      "message": "Phase switching is not activated."
     },
     "phase_hardware_changed": {
-      "message": "The contactor mapping changed since acceptance."
+      "message": "The contactor mapping changed. Please test and activate phase switching again."
+    },
+    "phase_test_missing": {
+      "message": "First switch once to 3-phase and once to 1-phase in manual operation."
     }
   },
   "services": {
@@ -471,34 +459,6 @@
         "profile_id": {
           "name": "Guest profile id",
           "description": "Guest profile id."
-        }
-      }
-    },
-    "start_override": {
-      "name": "Fast charging until end or limit",
-      "description": "Fast charging until end or limit.",
-      "fields": {
-        "config_entry_id": {
-          "name": "Charge point",
-          "description": "Only needed with several charge points."
-        },
-        "limit_kwh": {
-          "name": "Energy limit (kWh)",
-          "description": "Energy limit (kWh)."
-        },
-        "until": {
-          "name": "Until",
-          "description": "Until."
-        }
-      }
-    },
-    "cancel_override": {
-      "name": "End fast charging until …",
-      "description": "End fast charging until ….",
-      "fields": {
-        "config_entry_id": {
-          "name": "Charge point",
-          "description": "Only needed with several charge points."
         }
       }
     },
@@ -702,45 +662,13 @@
         }
       }
     },
-    "confirm_phase_commissioning": {
-      "name": "Document phase switching acceptance",
-      "description": "Document phase switching acceptance.",
+    "activate_phase_switching": {
+      "name": "Activate phase switching",
+      "description": "Activates phase switching after both positions were tested in manual operation.",
       "fields": {
         "config_entry_id": {
           "name": "Charge point",
           "description": "Only needed with several charge points."
-        },
-        "contactor_type": {
-          "name": "Contactor type",
-          "description": "Contactor type."
-        },
-        "date": {
-          "name": "Date",
-          "description": "Date."
-        },
-        "feedback_checked": {
-          "name": "Feedback checked",
-          "description": "Feedback checked."
-        },
-        "interlock_checked": {
-          "name": "Interlock checked",
-          "description": "Interlock checked."
-        },
-        "interlock_description": {
-          "name": "Electrical interlock",
-          "description": "Electrical interlock."
-        },
-        "neutral_not_switched": {
-          "name": "N/PE are not switched",
-          "description": "N/PE are not switched."
-        },
-        "person": {
-          "name": "Checked by",
-          "description": "Checked by."
-        },
-        "reference": {
-          "name": "Record / evidence",
-          "description": "Record / evidence."
         }
       }
     },

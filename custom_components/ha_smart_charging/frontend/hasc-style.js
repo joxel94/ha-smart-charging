@@ -88,8 +88,10 @@ button.danger{color:var(--bad)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{background:var(--card2);border-radius:10px;padding:7px 11px;font-size:.88rem}
 .chip span{color:var(--muted)}
-.actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-@container (max-width:460px){.actions{grid-template-columns:1fr 1fr}.stat b{font-size:1.25rem}}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.more{padding:0;justify-self:start;color:var(--muted);font-size:.86rem}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+@container (max-width:460px){.stat b{font-size:1.25rem}}
 .note{border-radius:12px;padding:10px 14px;background:var(--warn-bg);color:var(--warn);font-size:.9rem}
 .note.bad{background:var(--bad-bg);color:var(--bad)}
 select,input:not([type=checkbox]):not([type=range]):not([type=file]),textarea{min-height:44px;width:100%;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px}

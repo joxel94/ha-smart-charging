@@ -23,7 +23,6 @@ from .models import (
     GuestSession,
     Manual,
     Mode,
-    Override,
     PlanStatus,
     Release,
     Snapshot,
@@ -94,7 +93,6 @@ class Engine:
         self.guest_profiles: dict[str, dict[str, Any]] = {}
         self.vehicle_id: str | None = None
         self.guest: GuestSession | None = None
-        self.override: Override | None = None
         self.manual: Manual | None = None
         self.continuous_once = False
         self.session: ChargeSession | None = None
@@ -108,6 +106,7 @@ class Engine:
         self.load_forecast: ForecastSeries | None = None
         self.last_choice: tuple[Any, ...] | None = None
         self.quick_until: datetime | None = None
+        self.phase_tested: int | None = None  # verified by hand in this cycle
         self.forecast_problem: str | None = "forecast_missing"
         self.load_problem: str | None = "forecast_missing"
         self.soc: float | None = None
@@ -296,7 +295,10 @@ class Engine:
                 fresh = feedback_fresh(snap, now, self.settings.max_measurement_age_s)
                 decision.warnings.append(
                     "phase_switch_waiting" if fresh else "phase_feedback_stale")
+        target = self.fsm.target
         contactor = self.fsm.step(now, snap, self.settings)
+        done = target and self.fsm.target is None and self.fsm.position == target
+        self.phase_tested = target if done and self.manual else None
         if self.fsm.busy or self.fsm.locked:
             decision.reason = "phase_switching" if self.fsm.busy else "safety_lockout"
             decision.limit = "phase" if self.fsm.busy else "safety"
@@ -328,8 +330,7 @@ class Engine:
         The short pause that protects the contactor still applies, and so does
         the check whether the change is worth it.
         """
-        choice = (self.mode, self.continuous, self.override is not None,
-                  self.settings.phase_mode)
+        choice = (self.mode, self.continuous, self.settings.phase_mode)
         if self.last_choice is not None and choice != self.last_choice:
             self.quick_until = now + QUICK_CHANGE
         self.last_choice = choice
@@ -403,12 +404,6 @@ class Engine:
         self.session.pv_kwh += solar
 
     def _expire(self, now: datetime) -> None:
-        o = self.override
-        if o and (
-            (o.until and now >= o.until)
-            or (o.limit_kwh and self.meter.total_kwh - o.start_kwh >= o.limit_kwh)
-        ):
-            self.cancel_override()
         for plan in self.plans.values():
             if plan.enabled and not plan.weekdays and not next_deadline(
                 plan, now, self.tz
@@ -466,15 +461,12 @@ class Engine:
         self.end_manual()
         self.controller.reset()
         self.pipeline.invalidate()
-        self.override = None
         self.continuous_once = False
         self.soc = self.planning_soc = None
         self.soc_meter = self.meter.total_kwh
 
     def set_mode(self, mode: Mode) -> None:
         self.end_manual()
-        if self.override:
-            self.cancel_override()
         self.mode = mode
 
     def select_vehicle(self, vehicle_id: str | None) -> None:
@@ -502,24 +494,6 @@ class Engine:
         if self.guest:
             self.guest = None
             self._switch_vehicle()
-
-    def start_override(
-        self, now: datetime, until: datetime | None, limit_kwh: float | None
-    ) -> None:
-        if until is None and limit_kwh is None:
-            raise EngineError("override_needs_limit")
-        if self.mode is Mode.OFF:
-            raise EngineError("mode_off")
-        if until and until <= now:
-            raise EngineError("end_time_in_past")
-        self.end_manual()
-        self.override = Override(now, self.meter.total_kwh, until, limit_kwh)
-
-    def cancel_override(self) -> None:
-        """Back to Smart with a fresh plan evaluation."""
-        self.override = None
-        self.mode = Mode.SMART
-        self.controller.reset()
 
     def set_continuous(self, value: str) -> None:
         """``off``, ``once`` (until unplugged) or ``always`` (saved per vehicle)."""
@@ -577,8 +551,10 @@ class Engine:
     def flow(self, now: datetime) -> dict[str, float | None]:
         """Balanced power split: PV + import = house + car + export.
 
-        The grid meter is the reference. The house is calculated from PV; only
-        without PV measurement a house sensor is used to calculate PV instead.
+        Grid meter and PV are the reference, the house gets the rest. Readings
+        arrive at different times: a charger that still reports its old power must
+        not show sun that is not there, so the car gets at most what is supplied.
+        Only without PV measurement a house sensor is used to calculate PV.
         """
         snap, age = self.snapshot, self.settings.max_measurement_age_s
         empty = dict.fromkeys(("pv_w", "import_w", "house_w", "car_w", "export_w"))
@@ -591,12 +567,13 @@ class Engine:
         result = {**empty, "import_w": max(0.0, grid), "export_w": max(0.0, -grid),
                   "car_w": car}
         if pv is not None:
-            house = max(0.0, grid + max(0.0, pv) - car)
-        elif house is None:
+            pv = max(0.0, pv, -grid)  # only PV can be exported
+            car = min(car, pv + grid)
+        elif house is not None:
+            pv = max(0.0, house + car - grid)
+        else:
             return result
-        # readings arrive at different times: PV closes the balance, never below 0
-        pv = max(0.0, house + car - grid)
-        return {**result, "pv_w": pv, "house_w": pv + grid - car}
+        return {**result, "pv_w": pv, "house_w": pv + grid - car, "car_w": car}
 
     def view(self, now: datetime) -> dict[str, Any]:
         """Complete JSON state for the user interface."""
@@ -619,8 +596,7 @@ class Engine:
             "timezone": str(self.tz), "vehicles": list(self.vehicles.values()),
             "vehicle_id": self.vehicle_id, "guest": guest,
             "guest_profiles": list(self.guest_profiles.values()),
-            "plans": list(self.plans.values()), "override": self.override,
-            "manual": self.manual,
+            "plans": list(self.plans.values()), "manual": self.manual,
             "continuous": "once" if self.continuous_once
             else "always" if self.continuous else "off",
             "flow": self.flow(now), "session": session, "energy": self.energy.view(),
@@ -654,8 +630,8 @@ class Engine:
             "mode": self.mode, "vehicles": list(self.vehicles.values()),
             "vehicle_id": self.vehicle_id, "plans": list(self.plans.values()),
             "guest": self.guest, "guest_profiles": self.guest_profiles,
-            "override": self.override, "manual": self.manual,
-            "session": self.session, "meter": self.meter, "energy": self.energy,
+            "manual": self.manual, "session": self.session, "meter": self.meter,
+            "energy": self.energy,
             "continuous_once": self.continuous_once,
             "forecast_errors": self.errors.errors, "phase": self.fsm,
             "settings": self.settings.as_dict(), "journal": self.pipeline.journal,
@@ -675,8 +651,7 @@ class Engine:
         if self.vehicle_id not in self.vehicles:
             self.vehicle_id = next(iter(self.vehicles), None)
         for key, cls in (
-            ("guest", GuestSession), ("override", Override), ("session", ChargeSession),
-            ("manual", Manual),
+            ("guest", GuestSession), ("session", ChargeSession), ("manual", Manual),
         ):
             setattr(self, key, from_dict(cls, data[key]) if data.get(key) else None)
         self.end_manual()  # after a restart charging is stopped, not continued

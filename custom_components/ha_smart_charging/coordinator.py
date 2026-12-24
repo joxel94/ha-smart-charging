@@ -132,6 +132,19 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             problems.append("feedback_not_independent")
         return problems
 
+    def phase_tested(self) -> list[int]:
+        """Positions reached in manual operation with the present contactor."""
+        test = self.commissioning.get("phase_test") or {}
+        same = test.get("fingerprint") == self.phase_fingerprint()
+        return sorted(test.get("phases", [])) if same else []
+
+    def _record_phase_test(self) -> None:
+        if phases := self.engine.phase_tested:
+            self.commissioning["phase_test"] = {
+                "fingerprint": self.phase_fingerprint(),
+                "phases": sorted({*self.phase_tested(), phases}),
+                "recorded": dt_util.utcnow().isoformat()}
+
     def release(self) -> Release:
         control, reason = False, "observation_mode"
         evidence = self.commissioning.get("control")
@@ -150,11 +163,14 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         phase_evidence = self.commissioning.get("phase")
         if self.phase_problems():
             phase_reason = "phase_hardware_missing"
+        elif phase_evidence and (
+            phase_evidence.get("fingerprint") == self.phase_fingerprint()
+        ):
+            phase, phase_reason = True, "released"
+        elif self.engine.manual and control:
+            phase, phase_reason = True, "released"  # the way to test it
         elif phase_evidence:
-            if phase_evidence.get("fingerprint") != self.phase_fingerprint():
-                phase_reason = "phase_hardware_changed"
-            else:
-                phase, phase_reason = True, "released"
+            phase_reason = "phase_hardware_changed"
         return Release(control, reason, phase, phase_reason)
 
     # -- cycle ------------------------------------------------------------
@@ -170,6 +186,7 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             snap = self.adapter.snapshot(self.engine.vehicle)
             locked = self.engine.fsm.state
             commands = await run_cycle(self.engine, now, snap, self.release(), self.sink)
+            self._record_phase_test()
             for record in commands:
                 _LOGGER.info(
                     "Command %s value=%s reason=%s status=%s error=%s", record.type,
@@ -190,6 +207,8 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "phase_feedback": self.feedback_source(),
                 "problems": self.adapter_problems(),
                 "phase_problems": self.phase_problems(),
+                "phase_tested": self.phase_tested(),
+                "phase_fingerprint": self.phase_fingerprint(),
                 "fingerprint": self.fingerprint(),
             },
             commissioning=self.commissioning, control_active=self.control_active,

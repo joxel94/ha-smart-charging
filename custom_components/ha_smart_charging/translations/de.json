@@ -154,7 +154,6 @@
           "guest_limit_reached": "Gast-Limit erreicht",
           "guest_time_over": "Gast-Zeit abgelaufen",
           "limit_reached": "Ladelimit erreicht",
-          "override": "Schnell laden bis Ende oder Limit",
           "fast": "Schnell laden",
           "plan_grid": "Ladeplan: Netzladen",
           "plan_grid_max": "Ladeplan: Netzladen maximal",
@@ -291,11 +290,6 @@
       "control_active": {
         "name": "Wallbox steuern"
       }
-    },
-    "button": {
-      "cancel_override": {
-        "name": "Schnell laden bis … beenden"
-      }
     }
   },
   "exceptions": {
@@ -320,12 +314,6 @@
     "end_time_in_past": {
       "message": "Die Endzeit liegt in der Vergangenheit."
     },
-    "override_needs_limit": {
-      "message": "Endzeit oder Energielimit angeben."
-    },
-    "mode_off": {
-      "message": "Im Modus Aus ist kein Dauerladen möglich."
-    },
     "commissioning_missing": {
       "message": "Erst die Inbetriebnahme abschließen."
     },
@@ -334,9 +322,6 @@
     },
     "phase_hardware_missing": {
       "message": "Schützschalter oder Rückmeldung (Hilfskontakt oder Spannungen L2 und L3) fehlen oder sind doppelt zugeordnet."
-    },
-    "interlock_not_checked": {
-      "message": "Eine Verriegelung ist zugeordnet, aber nicht geprüft."
     },
     "no_fault": {
       "message": "Es liegt keine Sperre vor."
@@ -369,10 +354,13 @@
       "message": "Der Strom liegt außerhalb der eingestellten Grenzen."
     },
     "phase_evidence_missing": {
-      "message": "Die Abnahme der Phasenumschaltung ist nicht dokumentiert."
+      "message": "Die Phasenumschaltung ist nicht aktiviert."
     },
     "phase_hardware_changed": {
-      "message": "Die Zuordnung des Schützes hat sich seit der Abnahme geändert."
+      "message": "Die Zuordnung des Schützes hat sich geändert. Bitte die Phasenumschaltung neu testen und aktivieren."
+    },
+    "phase_test_missing": {
+      "message": "Schalte zuerst im Handbetrieb einmal auf 3-phasig und einmal auf 1-phasig."
     }
   },
   "services": {
@@ -471,34 +459,6 @@
         "profile_id": {
           "name": "Gastprofil-ID",
           "description": "Gastprofil-ID."
-        }
-      }
-    },
-    "start_override": {
-      "name": "Schnell laden bis Ende oder Limit",
-      "description": "Schnell laden bis Ende oder Limit.",
-      "fields": {
-        "config_entry_id": {
-          "name": "Ladepunkt",
-          "description": "Nur bei mehreren Ladepunkten nötig."
-        },
-        "limit_kwh": {
-          "name": "Energielimit (kWh)",
-          "description": "Energielimit (kWh)."
-        },
-        "until": {
-          "name": "Bis",
-          "description": "Bis."
-        }
-      }
-    },
-    "cancel_override": {
-      "name": "Schnell laden bis … beenden",
-      "description": "Schnell laden bis … beenden.",
-      "fields": {
-        "config_entry_id": {
-          "name": "Ladepunkt",
-          "description": "Nur bei mehreren Ladepunkten nötig."
         }
       }
     },
@@ -702,45 +662,13 @@
         }
       }
     },
-    "confirm_phase_commissioning": {
-      "name": "Abnahme Phasenumschaltung dokumentieren",
-      "description": "Abnahme Phasenumschaltung dokumentieren.",
+    "activate_phase_switching": {
+      "name": "Phasenumschaltung aktivieren",
+      "description": "Aktiviert die Phasenumschaltung, nachdem beide Stellungen im Handbetrieb getestet wurden.",
       "fields": {
         "config_entry_id": {
           "name": "Ladepunkt",
           "description": "Nur bei mehreren Ladepunkten nötig."
-        },
-        "contactor_type": {
-          "name": "Schütztyp",
-          "description": "Schütztyp."
-        },
-        "date": {
-          "name": "Datum",
-          "description": "Datum."
-        },
-        "feedback_checked": {
-          "name": "Rückmeldung geprüft",
-          "description": "Rückmeldung geprüft."
-        },
-        "interlock_checked": {
-          "name": "Verriegelung geprüft",
-          "description": "Verriegelung geprüft."
-        },
-        "interlock_description": {
-          "name": "Elektrische Verriegelung",
-          "description": "Elektrische Verriegelung."
-        },
-        "neutral_not_switched": {
-          "name": "N/PE werden nicht geschaltet",
-          "description": "N/PE werden nicht geschaltet."
-        },
-        "person": {
-          "name": "Geprüft von",
-          "description": "Geprüft von."
-        },
-        "reference": {
-          "name": "Protokoll / Nachweis",
-          "description": "Protokoll / Nachweis."
         }
       }
     },

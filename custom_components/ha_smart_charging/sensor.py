@@ -23,7 +23,7 @@ from .entity import SmartChargingEntity
 REASONS = [
     "off", "safety_lockout", "charger_unavailable", "charger_fault", "no_vehicle",
     "current_range_invalid", "guest_target_reached", "guest_limit_reached",
-    "guest_time_over", "limit_reached", "override", "fast", "plan_grid",
+    "guest_time_over", "limit_reached", "fast", "plan_grid",
     "plan_grid_max", "pv_charging", "pv_bridge", "pv_hold", "pv_wait_start",
     "pv_insufficient", "grid_data_missing", "grid_limit", "phase_switching",
     "pv_short", "continuous", "min_soc", "manual",

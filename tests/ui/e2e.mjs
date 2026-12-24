@@ -64,7 +64,15 @@ const manual = card.locator("#manual"), press = (act) => manual.locator(`[data-a
 await press("start_manual");
 await manual.locator("#manual-current").selectOption("10");
 await until("manual current without charging", async () => Number(await state("input_number.mock_current")) === 10 && (await state("input_boolean.mock_enable")) === "off");
-assert.equal(await manual.locator('[data-act="manual_phases"]:enabled').count(), 0);
+// both positions are tested by hand; without that the button stays disabled
+const activatePhases = card.locator('[data-act="activate_phase_switching"]');
+assert(await activatePhases.isDisabled());
+const position = async (on) => (await state("binary_sensor.mock_schuetz_rueckmeldung")) === (on ? "on" : "off");
+for (const [phases, label] of [[1, "1-phasig"], [3, "3-phasig"]]) {
+  await manual.locator(`[data-act="manual_phases"][data-phases="${phases}"]`).click();
+  await until(`${label} tested by hand`, async () => (await position(phases === 3)) && (await card.locator("#phase-release li", { hasText: `✓ ${label} getestet` }).count()) === 1, 130);
+}
+await card.locator("#phase-release").scrollIntoViewIfNeeded(); await shot("phase-tested");
 await press("manual_enable");
 await until("manual charging", async () => (await state("input_boolean.mock_enable")) === "on");
 await manual.locator("tr", { hasText: "Ladefreigabe" }).getByText("bestätigt").waitFor();
@@ -72,21 +80,20 @@ await manual.scrollIntoViewIfNeeded(); await shot("manual-active");
 await press("end_manual");
 await until("manual operation stops charging and ends", async () => (await state("input_boolean.mock_enable")) === "off" && (await manual.locator('[data-act="start_manual"]').count()) === 1);
 await call(D, "set_mode", { mode: "smart" });
-const interlockFields = () => card.locator('form[data-form="confirm_phase_commissioning"] [name^="interlock_"]').count();
+const release = card.locator("#phase-release");
 await mapContactor({ contactor_feedback: "binary_sensor.mock_schuetz_rueckmeldung", contactor_interlock: "input_boolean.mock_interlock" });
-await until("a mapped interlock has to be checked", async () => (await interlockFields()) === 2);
+await until("another mapping needs a new test", async () => (await release.locator("li", { hasText: "noch nicht getestet" }).count()) === 2 && (await release.getByText("Verriegelung muss jeden Wechsel freigeben").count()) === 1 && (await activatePhases.isDisabled()));
 await mapContactor();
-await until("without a contact the voltages count", async () => (await card.locator("details", { hasText: "aus den Spannungen L2 und L3" }).count()) > 0);
-await until("acceptance without an interlock says so", async () => (await interlockFields()) === 0 && (await card.locator("details", { hasText: "keine elektrische Verriegelung zugeordnet" }).count()) > 0);
-for (const [form, texts] of [["activate_control", null], ["confirm_phase_commissioning", { person: "Automatischer Test", reference: "Virtuelle Wallbox", contactor_type: "Mock" }]]) {
-  if (texts) await card.locator(`details:has(form[data-form="${form}"]) > summary`).click();
-  const f = card.locator(`form[data-form="${form}"]`);
-  for (const [k, v] of Object.entries(texts || {})) await f.locator(`[name="${k}"]`).fill(v);
-  for (const box of await f.locator("input[type=checkbox]").all()) await box.check();
-  await f.locator("button.primary").click();
-  await f.waitFor({ state: "detached" });
-}
+await until("without a contact the voltages count", async () => (await release.getByText("aus den Spannungen L2 und L3").count()) > 0 && (await release.getByText("keine elektrische Verriegelung zugeordnet").count()) > 0);
+await until("the test counts again for the tested mapping", () => activatePhases.isEnabled());
+await activatePhases.click();
+await release.locator('[data-scope="phase"]').waitFor();
+const checks = card.locator('form[data-form="activate_control"]');
+for (const box of await checks.locator("input[type=checkbox]").all()) await box.check();
+await checks.locator("button.primary").click();
+await checks.waitFor({ state: "detached" });
 await card.locator("#control", { hasText: "Regelung ausschalten" }).click();
+await card.locator("#control", { hasText: "Wirklich ausschalten?" }).click(); // one click is not enough
 await card.locator("#control", { hasText: "Regelung aktivieren" }).click();
 await card.locator("#control", { hasText: "Regelung ausschalten" }).waitFor();
 await shot("activate-done");
@@ -102,7 +109,7 @@ assert.equal(await state("input_boolean.mock_enable"), "off");
 await settings({ phase_mode: "1" });
 await call(D, "set_mode", { mode: "smart" });
 await until("charging with 16 A on one phase", () => target(16), 60);
-await card.locator(".badge.good", { hasText: "Steuert" }).waitFor();
+await card.locator("#state.good", { hasText: "Lädt" }).waitFor();
 assert.equal(await state("binary_sensor.garage_virtuell_problem"), "off");
 const charged = async () => ({ pv: Number(await state("sensor.garage_virtuell_geladen_aus_pv")), grid: Number(await state("sensor.garage_virtuell_geladen_aus_dem_netz")) });
 await until("energy from PV is counted", async () => (await charged()).pv > 0.02);
@@ -133,7 +140,7 @@ await until("fast charging starts on three phases", async () => (await contactor
 clearInterval(watch);
 assert.deepEqual(early, [], "charged on one phase before switching");
 // phase change by hand while charging, one minute after the last one
-await card.locator('.actions [data-open="settings"]').click();
+await card.locator('header [data-open="settings"]').click(); await card.locator('[data-tab="setup"]').click();
 await press("start_manual");
 await manual.locator('[data-act="manual_phases"][data-phases="1"]').click();
 await until("manual change to one phase, charging goes on", async () => (await contactor(false)) && (await target(16)), 130);

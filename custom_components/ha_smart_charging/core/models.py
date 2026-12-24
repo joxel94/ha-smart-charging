@@ -160,16 +160,6 @@ class GuestSession:
 
 
 @dataclass(slots=True)
-class Override:
-    """Fast charging until a time and/or energy limit, then Smart again."""
-
-    started: datetime
-    start_kwh: float
-    until: datetime | None = None
-    limit_kwh: float | None = None
-
-
-@dataclass(slots=True)
 class Manual:
     """Manual operation for the setup: targets of the user instead of the control."""
 

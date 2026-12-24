@@ -11,7 +11,7 @@
 2. Diese Spezifikation ist maßgeblich; widersprechende ältere Versionen v1.x werden ersetzt.
 3. Implementiere die **echte Home-Assistant-Komponente**, inklusive produktivem Wallboxadapter, Konfigurationsfluss, Entitäten, Planung, Prognosen und Lovelace-Karte. Hardwareabhängige Funktionen bis zur Verifikation sicher sperren.
 4. Keine hartcodierten Entity-IDs, kein MQTT-Zwang, keine separate Datenbank, kein eigener Hintergrundserver, keine Hausbatterie- und Strompreisoptimierung.
-5. Die Hardware-Sicherheitsfunktion kann nicht durch Home Assistant ersetzt werden. Vor realer externer Phasenumschaltung ist die elektrische Abnahme erforderlich. Eine Herstellerfreigabe wird nicht verlangt.
+5. Die Hardware-Sicherheitsfunktion kann nicht durch Home Assistant ersetzt werden. Die externe Phasenumschaltung muss im Handbetrieb in beide Richtungen getestet und danach von Hand aktiviert werden. Eine dokumentierte Abnahme oder Herstellerfreigabe wird nicht verlangt.
 6. Fortschritt in `DEVELOPMENT.md` mit den Stufen **implementiert / Unit-getestet / in HA getestet / an Hardware geprüft** dokumentieren. Nicht vorzeitig „fertig“ melden.
 7. Alle neuen UI-Funktionen mit realen Backend-Entitäten/Aktionen verbinden, keine Attrappen oder rein kosmetischen Schalter.
 
@@ -63,7 +63,6 @@ Konfigurierbar: Name, Symbol, nutzbare Batterie-kWh, SOC-Sensor, optional Ladeli
 - **Smart:** PV-Mindestanteil und aktiven Ladeplan berücksichtigen. Ohne Ladeplan und ohne „Dauerhaft laden“ kein erzwungenes Netzladen.
 - **Schnell:** Sofort mit maximal zulässiger Leistung laden, bis Limit/Abbruch; niemals Sicherheits-/Netz-/Fahrzeuggrenzen überschreiten.
 - **Dauerhaft laden:** Option innerhalb von Smart: `Aus | Nur diese Ladung | Immer` (pro Fahrzeug gespeichert). Lädt ohne Unterbrechung mindestens mit Minimalstrom, bei mehr Überschuss oder für einen Plan mit höherem Strom. Ladelimit und Sicherheitsgrenzen gelten weiter.
-- **Schnell laden bis:** Explizite, sichtbare Übersteuerung mit maximalem Strom bis zum definierten Ende/Limit; Konflikte zu Plänen anzeigen und bei Rückkehr zu Smart neu planen.
 - **Mindestladung:** Pro Fahrzeug. Darunter lädt Smart sofort mit maximal zulässiger Leistung bis zu diesem Ladestand, auch aus dem Netz. Aus, Ladelimit und Sicherheitsgrenzen gehen vor. Der Ladeplan rechnet dieses sofortige Laden ein und zeigt es im Diagramm.
 - **Ladelimit:** Schieberegler auf dem Ladebalken, pro Fahrzeug. PV lädt bis zum Limit, ein Ladeplan mit höherem Ziel darf darüber hinaus laden. Ein Limit des Autos gilt immer.
 - Priorität: Hardware/Sicherheit > Aus > bewusste manuelle Übersteuerung > aktiver Plan > PV-Optimierung.
@@ -137,7 +136,7 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 - Externe Umschaltung über Shelly + Schütz für L2/L3; L1 bleibt wie beschrieben angeschlossen.
 - Zustände: `IDLE`, `STOP_REQUESTED`, `WAIT_STOP`, `VERIFY_HARDWARE_SAFE`, `SWITCH_CONTACTOR`, `VERIFY_CONTACTOR`, `SETTLE`, `RESUME`, `FAULT_LOCKOUT`.
 - Ladefreigabe aus, Stop bestätigen, geeignete Schützstellungsrückmeldung und, falls zugeordnet, die externe Verriegelung prüfen, erst dann Schützbefehl; danach Stellung und Phasenspannungen plausibilisieren, Sicherheitswartezeit und erneute Ladefreigabe.
-- **Keine reale automatische Phasenumschaltung ohne dokumentierte Elektrofachkraftprüfung und Rückmeldung der Schützstellung.** Die Rückmeldung kommt vom Hilfskontakt oder, falls keiner zugeordnet ist, aus aktuellen Spannungen L2/L3 der Wallbox (beide ab 180 V = 3P, beide bis 50 V = 1P, sonst Sperre; nicht älter als das maximale Messwertalter, nach dem Schalten neu gemessen). Eine unabhängige elektrische Verriegelung ist optional. Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie weist die Abnahme darauf hin, dass nur die Software vor dem Schalten unter Last schützt. 0 W allein genügt nicht als Nachweis des Ladestopps. N/PE dürfen nicht als Schaltphasen behandelt werden.
+- **Keine reale automatische Phasenumschaltung ohne Rückmeldung der Schützstellung, erfolgreichen Test beider Stellungen im Handbetrieb und Aktivierung von Hand.** Ändert sich die Zuordnung des Schützes, sind Test und Aktivierung erneut nötig. Die Rückmeldung kommt vom Hilfskontakt oder, falls keiner zugeordnet ist, aus aktuellen Spannungen L2/L3 der Wallbox (beide ab 180 V = 3P, beide bis 50 V = 1P, sonst Sperre; nicht älter als das maximale Messwertalter, nach dem Schalten neu gemessen). Eine unabhängige elektrische Verriegelung ist optional. Ist sie zugeordnet, muss sie jeden Wechsel freigeben. Ohne sie weist die Aktivierung darauf hin, dass nur die Software vor dem Schalten unter Last schützt. 0 W allein genügt nicht als Nachweis des Ladestopps. N/PE dürfen nicht als Schaltphasen behandelt werden.
 - Fehlende/stale Messwerte, Kommunikationsverlust, falsche Rückmeldung, Restart während Wechsel → keine ungesicherte Freigabe, persistente Fehlersperre, manuelle Quittierung nach Prüfung.
 - Produktive Ladestromregelung bei fester, verifizierter Phase soll unabhängig davon nutzbar sein, sofern alle übrigen Voraussetzungen erfüllt sind.
 
@@ -154,13 +153,13 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 
 ### 10.2 Hauptkarte
 
-1. **Kopfzeile:** Ladepunktname, Verbindung, Betriebsbadge, Einstellungs-Icon.
-2. **Segmentsteuerung:** `Aus | Smart | Schnell`; Dauerhaft laden als Menü am Smart-Knopf. Darüber der aktuelle Energiefluss: PV und Netz nach Haus, Auto und Einspeisung.
+1. **Kopfzeile:** Ladepunktname, Verbindung, Badge mit dem aktuellen Zustand (z. B. „Lädt“, „Wartet auf Sonne“, „Schaltet Phasen“), Einstellungs-Icon.
+2. **Segmentsteuerung:** `Aus | Smart | Schnell`; Dauerhaft laden als Menü am Smart-Knopf. Darüber der aktuelle Energiefluss: PV und Netz nach Haus, Auto und Einspeisung. Direkt darunter der Grund in einem Satz und die nächsten zwei Wartezeiten, weitere unter „Warum?“.
 3. **Kennzahlenzeile:** Ladeleistung, Session-kWh, Ladedauer. Aufklappbar darunter: geladene Energie aus PV und Netz für diese Ladung, heute, Monat und insgesamt.
 4. **Fahrzeugbereich:** Fahrzeug-Selector mit gespeicherten Autos und `Gast laden`, Name, SOC/Limit, Ladefortschrittsbalken (nur bei verifiziertem SOC), optional Reichweite.
 5. **Planzeile:** Ziel-SOC oder Gast-kWh, Abfahrt/Endzeit, prognostizierte Fertigstellung, Status `im Plan | gefährdet | nicht erreichbar`.
-6. **Regelstatus:** `1P/3P`, Sollstrom A, tatsächlicher Strom A, PV-Anteil %, Netzleistung, Erklärung in einem Satz, laufende Wartezeiten mit Countdown (nächstes Ereignis zuerst) oder worauf ohne feste Zeit gewartet wird. Darüber die voraussichtliche Uhrzeit, zu der das Ladelimit erreicht ist, aufklappbar mit fehlender Energie nach PV und Netz.
-7. **Aktionen:** `Ladeplan`, `Einstellungen`, `Warum?`, `Befehle`.
+6. **Regelstatus:** `1P/3P`, Sollstrom A, tatsächlicher Strom A, PV-Anteil %. Laufende Wartezeiten mit Countdown (nächstes Ereignis zuerst) oder worauf ohne feste Zeit gewartet wird. Dazu die voraussichtliche Uhrzeit, zu der das Ladelimit erreicht ist, aufklappbar mit fehlender Energie nach PV und Netz.
+7. **Aktionen:** `Ladeplan`, `Warum?`. Einstellungen über das Icon der Kopfzeile, Befehle über `Warum?`.
 
 ### 10.3 Ladeplan-Dialog
 
@@ -173,7 +172,9 @@ Jeder Datensatz: Zeitstempel, Ladepunkt/Fahrzeug, Quelle, Regelgrund, Befehlstyp
 
 ### 10.4 Einstellungen als klare Tabs/Abschnitte
 
-- **Ladepunkt:** Entitätsmapping, Hardwarefähigkeiten, Stromraster, Phasenwahl, Sicherheitsstatus.
+- Änderungen werden sofort gespeichert, seltene Werte stehen eingeklappt unter „Erweitert“.
+- **Ladepunkt:** Stromgrenzen, Netzgrenze, Phasenwahl.
+- **Inbetriebnahme:** Regelung aktivieren, Handbetrieb, Phasenumschaltung, Entitätsmapping.
 - **Smart:** PV-Anteil Slider 0–100 %, Auto-Schalter, Start/Stop-Hysterese, Netzreserve.
 - **Planung:** Zeitpuffer, Planungsstromreserve, Endzeitregler-Hysterese, Mindesthaltezeit.
 - **Fahrzeuge:** Profile, Limits, SOC-Quellen, Gastverwaltung.
@@ -263,9 +264,9 @@ LICENSE
 ## 14. Offene Hardwarefragen (nicht durch den Agenten erfinden)
 
 - Exakte TopAC-Firmware, lokale API/HA-Entitäten, Schreib-/Lesesemantik, Phasentelemetrie und zulässige externe Phasenumschaltung.
-- Externer Shelly, Schütztyp, Verdrahtung, geeignete Hilfskontakte, optionale elektrische Verriegelung und elektrische Abnahme.
+- Externer Shelly, Schütztyp, Verdrahtung, geeignete Hilfskontakte, optionale elektrische Verriegelung.
 - Netzsensor, PV-Gesamtleistung, Fahrzeug-SOC-Quellen und tatsächliche Limits.
-- „Regelung aktivieren“ verlangt einmalig die Bestätigung der Prüfungen an der Wallbox. Die Phasenumschaltung braucht zusätzlich ihre eigene Abnahme.
+- „Regelung aktivieren“ verlangt einmalig die Bestätigung der Prüfungen an der Wallbox. Die Phasenumschaltung braucht zusätzlich den Test beider Stellungen und eine eigene Aktivierung.
 
 ## 15. Verbindliche Reihenfolge
 
@@ -273,7 +274,7 @@ LICENSE
 2. **Produktive Kernarchitektur und Fahrzeug-/Gastmodell** vervollständigen.
 3. **Prognosegestützte Ladeplanung und Endzeitregelung** fertigstellen.
 4. **Produktiven TopAC-Adapter** implementieren, zunächst mit Mock-Hardware und schreibfreiem Test.
-5. **Externe Phasenstrategie** mit sicherer FSM implementieren, Hardwarefreigabe bis zur Abnahme sperren.
+5. **Externe Phasenstrategie** mit sicherer FSM implementieren, bis zum Test und zur Aktivierung von Hand sperren.
 6. **GUI sichtbar und umfassend modernisieren**: Hauptkarte, Pläne, Fahrzeuge, Gäste, Prognose, Befehlsübersicht.
 7. Docker-Browserabnahme, Regression, HACS/Hassfest/CI, Dokumentation und Releasevorbereitung.
 

@@ -72,10 +72,6 @@ def _delete_guest(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
         raise EngineError("unknown_guest")
 
 
-def _start_override(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
-    c.engine.start_override(dt_util.utcnow(), d.get("until"), d.get("limit_kwh"))
-
-
 def _save_vehicle(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
     c.engine.save_vehicle(VehicleProfile(**{"id": uuid4().hex, **d}))
 
@@ -108,17 +104,14 @@ def _start_manual(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
     c.engine.start_manual(dt_util.utcnow())
 
 
-def _confirm_phase(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
+def _activate_phase(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
+    """By hand, and only after both positions were tested with this contactor."""
     if c.phase_problems():
         raise EngineError("phase_hardware_missing")
-    if c.entities.get("contactor_interlock") and not (
-        d.get("interlock_checked") and d.get("interlock_description")
-    ):
-        raise EngineError("interlock_not_checked")
+    if c.phase_tested() != [1, 3]:
+        raise EngineError("phase_test_missing")
     c.commissioning["phase"] = {
-        **d, "recorded": dt_util.utcnow().isoformat(),
-        "fingerprint": c.phase_fingerprint(),
-    }
+        "recorded": dt_util.utcnow().isoformat(), "fingerprint": c.phase_fingerprint()}
 
 
 def _revoke(c: SmartChargingCoordinator, d: dict[str, Any]) -> None:
@@ -151,10 +144,6 @@ ACTIONS: dict[str, Action] = {
     "end_guest": Action({}, lambda c, d: c.engine.end_guest()),
     "delete_guest_profile": Action(
         {vol.Required("profile_id"): cv.string}, _delete_guest),
-    "start_override": Action({
-        vol.Optional("until"): _when, vol.Optional("limit_kwh"): _num(0.1, 200),
-    }, _start_override),
-    "cancel_override": Action({}, lambda c, d: c.engine.cancel_override()),
     "set_continuous": Action(
         {vol.Required("value"): vol.In(["off", "once", "always"])},
         lambda c, d: c.engine.set_continuous(d["value"])),
@@ -208,15 +197,7 @@ ACTIONS: dict[str, Action] = {
         vol.Optional("phases"): vol.All(vol.Coerce(int), vol.In([1, 3])),
     }, lambda c, d: c.engine.set_manual(dt_util.utcnow(), **d), True),
     "end_manual": Action({}, lambda c, d: c.engine.end_manual()),
-    "confirm_phase_commissioning": Action({
-        vol.Required("person"): TEXT, vol.Required("reference"): TEXT,
-        vol.Required("date"): _day,
-        vol.Optional("interlock_description"): TEXT,
-        vol.Required("contactor_type"): TEXT,
-        vol.Optional("interlock_checked"): TRUE,
-        vol.Required("feedback_checked"): TRUE,
-        vol.Required("neutral_not_switched"): TRUE,
-    }, _confirm_phase, True),
+    "activate_phase_switching": Action({}, _activate_phase, True),
     "revoke_commissioning": Action(
         {vol.Required("scope"): vol.In(["control", "phase"])}, _revoke, True),
 }
