@@ -32,9 +32,13 @@ class EnergySplit:
 
     def add(
         self, local: datetime, dt: float, gained: float, power: float | None,
-        grid: float | None,
+        grid: float | None, pv: float | None = None,
     ) -> float:
-        """Count one cycle. Returns the part of ``gained`` that came from PV."""
+        """Count one cycle. Returns the part of ``gained`` that came from PV.
+
+        Meter and charger do not report at the same moment, so the balance alone
+        shows sun in the dark. A measured PV power is therefore the upper limit.
+        """
         self.since = self.since or local
         day = local.date().isoformat()
         if day != self.day:
@@ -45,20 +49,23 @@ class EnergySplit:
             self.seen_ws = self.solar_ws = self.share = 0.0
         elif power and power > 0 and grid is not None:
             self.seen_ws += power * dt
-            self.solar_ws += min(power, max(0.0, power - max(0.0, grid))) * dt
+            solar = max(0.0, power - max(0.0, grid))
+            if pv is not None:
+                solar = min(solar, max(0.0, pv))
+            self.solar_ws += solar * dt
         if gained <= 0:
             return 0.0
         if self.seen_ws > 0:
             self.share = self.solar_ws / self.seen_ws
             self.seen_ws = self.solar_ws = 0.0
-        pv = gained * self.share
-        self.pv_kwh += pv
-        self.day_pv_kwh += pv
-        self.month_pv_kwh += pv
-        self.grid_kwh += gained - pv
-        self.day_grid_kwh += gained - pv
-        self.month_grid_kwh += gained - pv
-        return pv
+        from_pv = gained * self.share
+        self.pv_kwh += from_pv
+        self.day_pv_kwh += from_pv
+        self.month_pv_kwh += from_pv
+        self.grid_kwh += gained - from_pv
+        self.day_grid_kwh += gained - from_pv
+        self.month_grid_kwh += gained - from_pv
+        return from_pv
 
     def view(self) -> dict[str, Any]:
         return {

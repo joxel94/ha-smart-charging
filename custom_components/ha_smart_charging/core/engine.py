@@ -267,7 +267,8 @@ class Engine:
         self._track_soc(now, snap)
         solar = self.energy.add(
             now.astimezone(self.tz), max(0.0, dt), gained, power,
-            number(snap.grid_w, now, self.settings.max_measurement_age_s))
+            number(snap.grid_w, now, self.settings.max_measurement_age_s),
+            number(snap.pv_w))
         self._track_session(now, snap, min(120.0, max(0.0, dt)), gained, solar)
         self._expire(now)
         self._check_min()

@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 23.12.2026, Version 2.6.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
+Stand 24.12.2026, Version 2.6.1. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
 
 | Bereich | Implementiert | Unit-getestet | In HA getestet | An Hardware geprüft |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ tests/ui/run.sh e2e.mjs       # Regelkette mit virtueller Wallbox, startet HA ne
 
 `tests/integration` startet das echte Home Assistant, weil `pytest-homeassistant-custom-component` noch nicht zu 2026.12 passt.
 
-Letzter Lauf am 23.12.2026: 156 Unit-Tests, 19 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
+Letzter Lauf am 24.12.2026: 158 Unit-Tests, 19 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
 
 Die Inbetriebnahme in der Testinstanz ist mit Platzhaltern für die virtuelle Wallbox ausgefüllt und belegt nichts über echte Hardware.
 

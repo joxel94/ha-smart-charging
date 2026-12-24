@@ -10,5 +10,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/joxel94/ha-smart-charging/issues",
   "requirements": [],
-  "version": "2.6.0"
+  "version": "2.6.1"
 }

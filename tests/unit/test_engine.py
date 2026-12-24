@@ -701,6 +701,29 @@ def test_energy_split_steps_days_and_gaps():
     assert e.pv_kwh == pytest.approx(0.35) and e.grid_kwh == pytest.approx(3.35)
 
 
+def test_energy_split_is_limited_by_the_measured_pv_power():
+    e, t = EnergySplit(), datetime(2026, 12, 23, 18, 0, tzinfo=UTC)
+    # the grid meter reports the end of charging before the charger: no sun at night
+    e.add(t, 10, 0, 1400, 1700, 0)
+    assert e.add(t, 10, 0.1, 1400, 300, 0) == 0
+    assert e.add(t, 10, 0.1, 1000, 0, 250) == pytest.approx(0.025)
+    # more PV than the car gets: the house comes first
+    assert e.add(t, 10, 0.1, 1000, 400, 3000) == pytest.approx(0.06)
+    assert e.add(t, 10, 0.1, 1000, 0, -5) == 0
+    # without a PV sensor only the balance at the grid connection counts
+    assert e.add(t, 10, 0.1, 1000, 400, None) == pytest.approx(0.06)
+
+
+async def test_measured_pv_power_reaches_the_energy_split():
+    p = Plant()
+    p.eng.set_mode(Mode.FAST)
+    p.override = {"grid_w": Reading.ok(0.0, p.now)}  # contradicts the dark
+    for _ in range(60):
+        p.override["grid_w"] = Reading.ok(0.0, p.now)
+        await p.run(10)
+    assert p.eng.energy.grid_kwh > 0.5 and p.eng.energy.pv_kwh == 0
+
+
 async def test_restart_continues_running_session():
     p = Plant()
     p.pv = 8000
