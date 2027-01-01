@@ -112,8 +112,10 @@ class Controller:
             pv_share_pct=float(s.pv_share_pct),
         )
 
-        if not self.initialised:
-            # after a restart continue a running session without interruption
+        if snap.charger_state.error or flag(snap.enabled) is None:
+            self.initialised = False  # not loaded yet or connection lost
+        elif not self.initialised:
+            # continue a running session without interruption
             self.initialised = True
             self.pv.running = charging and flag(snap.enabled) is True
 

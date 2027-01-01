@@ -25,6 +25,7 @@ from .const import (
     CONF_FORECAST,
     DOMAIN,
 )
+from .mapping import own_entities, without_own
 
 
 def _entity(*domains: str, multiple: bool = False) -> sel.EntitySelector:
@@ -86,6 +87,18 @@ class _MappingSteps:
 
     hass: Any
 
+    def _mapping_schema(
+        self, fields: dict[str, Any], values: dict[str, Any]
+    ) -> vol.Schema:
+        """Entities of this integration can neither be chosen nor be suggested."""
+        own = sorted(own_entities(self.hass))
+        return _schema({
+            key: sel.EntitySelector(sel.EntitySelectorConfig(
+                **{**field.config, "exclude_entities": own}))
+            if own and isinstance(field, sel.EntitySelector) else field
+            for key, field in fields.items()
+        }, without_own(self.hass, values))
+
     def _forecast_schema(self, values: dict[str, Any]) -> vol.Schema:
         entries = self.hass.config_entries.async_entries("forecast_solar")
         fields = dict(FORECAST_FIELDS)
@@ -94,7 +107,8 @@ class _MappingSteps:
                      for e in entries], multiple=True))
         if not entries:
             del fields["forecast_solar"]
-        return _schema(fields, {"pv_unit": "W", "load_unit": "W", **values})
+        return self._mapping_schema(
+            fields, {"pv_unit": "W", "load_unit": "W", **values})
 
 
 class SmartChargingConfigFlow(_MappingSteps, ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
@@ -152,7 +166,8 @@ class SmartChargingConfigFlow(_MappingSteps, ConfigFlow, domain=DOMAIN):  # type
             return await self.async_step_grid()
         return self.async_show_form(
             step_id="charger",
-            data_schema=_schema(CHARGER_FIELDS, self._data[CONF_ENTITIES]))
+            data_schema=self._mapping_schema(
+                CHARGER_FIELDS, self._data[CONF_ENTITIES]))
 
     async def async_step_grid(
         self, user_input: dict[str, Any] | None = None
@@ -163,7 +178,7 @@ class SmartChargingConfigFlow(_MappingSteps, ConfigFlow, domain=DOMAIN):  # type
             return await self.async_step_forecast()
         return self.async_show_form(
             step_id="grid", errors=errors,
-            data_schema=_schema(GRID_FIELDS, user_input or {}))
+            data_schema=self._mapping_schema(GRID_FIELDS, user_input or {}))
 
     async def async_step_forecast(
         self, user_input: dict[str, Any] | None = None
@@ -201,7 +216,8 @@ class SmartChargingOptionsFlow(_MappingSteps, OptionsFlow):
             return self._save(CONF_ENTITIES, fields, data)
         return self.async_show_form(
             step_id=step, errors=errors,
-            data_schema=_schema(fields, data or self.config_entry.data[CONF_ENTITIES]))
+            data_schema=self._mapping_schema(
+                fields, data or self.config_entry.data[CONF_ENTITIES]))
 
     async def async_step_charger(
         self, user_input: dict[str, Any] | None = None

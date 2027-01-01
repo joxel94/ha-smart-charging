@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -38,6 +39,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartChargingEntry) -> b
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_add_resource(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
+
+    async def stop(_event: Event) -> None:
+        # the charger's integration ends at the same time, so do not wait for it
+        await coordinator.async_close(finish=False)
+        await coordinator.async_save_now()
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, stop))
     async_dispatcher_send(hass, SIGNAL_LOADED.format(entry.entry_id), coordinator)
     return True
 
@@ -55,13 +63,23 @@ async def _async_reload(hass: HomeAssistant, entry: SmartChargingEntry) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: SmartChargingEntry) -> bool:
+    coordinator = entry.runtime_data
+    await coordinator.async_close()
     if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        await entry.runtime_data.async_save_now()
+        if entry.disabled_by:
+            await coordinator.async_stop_charging()
+        await coordinator.async_save_now()
         async_dispatcher_send(hass, SIGNAL_LOADED.format(entry.entry_id), None)
+    else:
+        coordinator.closing = False
     return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: SmartChargingEntry) -> None:
+    coordinator = SmartChargingCoordinator(hass, entry)
+    await coordinator.async_load()
+    await coordinator.async_stop_charging()
+    await coordinator.async_shutdown()
     await async_remove_store(hass, entry.entry_id)
     others = hass.config_entries.async_entries(DOMAIN)
     if all(other.entry_id == entry.entry_id for other in others):

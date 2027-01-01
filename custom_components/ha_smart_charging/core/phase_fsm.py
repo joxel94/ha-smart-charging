@@ -124,6 +124,13 @@ class PhaseSwitch:
         return self.state not in (PhaseState.IDLE, PhaseState.FAULT_LOCKOUT)
 
     @property
+    def switching(self) -> bool:
+        """The contactor was commanded and its new position is not verified yet."""
+        return self.busy and self.state not in (
+            PhaseState.STOP_REQUESTED, PhaseState.WAIT_STOP,
+            PhaseState.VERIFY_HARDWARE_SAFE)
+
+    @property
     def locked(self) -> bool:
         return self.state is PhaseState.FAULT_LOCKOUT
 
@@ -166,6 +173,12 @@ class PhaseSwitch:
     def request(self, target: int, now: datetime) -> None:
         self.target = target
         self._go(PhaseState.STOP_REQUESTED, now)
+
+    def cancel(self, now: datetime) -> None:
+        """Give up a change as long as the contactor was not commanded."""
+        if self.busy and not self.switching:
+            self.target = None
+            self._go(PhaseState.IDLE, now)
 
     def restore_after_restart(self, now: datetime) -> None:
         if self.busy:

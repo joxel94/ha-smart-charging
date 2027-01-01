@@ -1,5 +1,6 @@
 """Both integrations in a real Home Assistant core."""
 
+import asyncio
 import json
 import pathlib
 import re
@@ -8,12 +9,14 @@ from types import SimpleNamespace
 
 import pytest
 import voluptuous as vol
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from custom_components.ha_smart_charging import coordinator as coordinator_module
 from custom_components.ha_smart_charging.adapters import shelly_topac
 from custom_components.ha_smart_charging.card import CARD_URL, frontend_hash
 from custom_components.ha_smart_charging.core.models import (
@@ -221,6 +224,116 @@ async def test_documented_acceptance_of_older_versions_stays_valid(ha):
     c.commissioning["phase"] = {
         "person": "x", "reference": "y", "fingerprint": c.phase_fingerprint()}
     assert c.release().phase
+
+
+async def test_own_entities_are_no_inputs(ha):
+    entry = await ha.setup_product()
+    c = entry.runtime_data
+    own = next(
+        e.entity_id for e in er.async_entries_for_config_entry(
+            er.async_get(ha.hass), entry.entry_id)
+        if e.unique_id.endswith("vehicle_connected"))
+    options = ha.hass.config_entries.options
+    flow = await options.async_init(entry.entry_id)
+    form = await options.async_configure(flow["flow_id"], {"next_step_id": "charger"})
+    good = {
+        "charger_enable": "input_boolean.enable",
+        "charger_current": "input_number.current",
+        "charger_state": "input_select.state", "charger_power": "sensor.wallbox"}
+    with pytest.raises(vol.Invalid):  # not offered and not accepted
+        form["data_schema"]({**good, "vehicle_connected": own})
+    form["data_schema"]({**good, "vehicle_connected": "input_boolean.feedback"})
+    options.async_abort(flow["flow_id"])
+    # a mapping saved by an older version is ignored: unplugging ends the session
+    data = entry.data
+    ha.hass.config_entries.async_update_entry(entry, data={
+        **data, "entities": {**data["entities"], "vehicle_connected": own}})
+    await ha.hass.async_block_till_done()
+    c = entry.runtime_data
+    assert "vehicle_connected" not in c.entities
+    c.engine.continuous_once = True
+    await c.async_refresh()
+    assert c.data["session"] is not None
+    await ha.hass.services.async_call("input_select", "select_option", {
+        "entity_id": "input_select.state", "option": "charger_free"}, blocking=True)
+    await c.async_refresh()
+    assert c.data["session"] is None and not c.engine.continuous_once
+    # the dialog does not suggest it either
+    flow = await options.async_init(entry.entry_id)
+    form = await options.async_configure(flow["flow_id"], {"next_step_id": "charger"})
+    suggested = {k.schema: (k.description or {}).get("suggested_value")
+                 for k in form["data_schema"].schema}
+    assert suggested["vehicle_connected"] is None
+    assert suggested["charger_enable"] == "input_boolean.enable"
+
+
+async def charging(ha) -> None:
+    await ha.commission()
+    await ha.call("set_mode", mode="fast")
+    for entry in ha.hass.config_entries.async_entries("ha_smart_charging"):
+        await entry.runtime_data.async_refresh()
+    assert ha.hass.states.get("input_boolean.enable").state == "on"
+    await ha.hass.services.async_call("input_select", "select_option", {
+        "entity_id": "input_select.state", "option": "charger_charging"}, blocking=True)
+
+
+async def test_reload_does_not_interrupt_charging(ha):
+    entry = await ha.setup_product()
+    await charging(ha)
+    calls = device_calls(ha.hass)
+    old = entry.runtime_data
+    await ha.hass.config_entries.async_reload(entry.entry_id)
+    await entry.runtime_data.async_refresh()
+    assert ha.hass.states.get("input_boolean.enable").state == "on" and not calls
+    # the old one is silent, even if something still refreshes it
+    old.engine.set_mode("off")
+    await old.async_refresh()
+    await old._async_update_data()
+    assert not calls
+
+
+@pytest.mark.parametrize("how", ["disable", "remove"])
+async def test_charging_stops_when_nobody_controls_it_any_more(ha, how):
+    entry = await ha.setup_product()
+    await charging(ha)
+    entries = ha.hass.config_entries
+    if how == "disable":
+        await entries.async_set_disabled_by(
+            entry.entry_id, ConfigEntryDisabler.USER)
+    else:
+        await entries.async_remove(entry.entry_id)
+    assert ha.hass.states.get("input_boolean.enable").state == "off"
+
+
+async def test_reload_waits_for_a_phase_change(ha, monkeypatch):
+    monkeypatch.setattr(coordinator_module, "CLOSE_POLL", 0.1)
+    entry = await ha.setup_product()
+    options = ha.hass.config_entries.options
+    flow = await options.async_init(entry.entry_id)
+    flow = await options.async_configure(flow["flow_id"], {"next_step_id": "contactor"})
+    await options.async_configure(flow["flow_id"], {
+        "contactor_switch": "input_boolean.contactor",
+        "contactor_feedback": "input_boolean.feedback"})
+    await ha.hass.async_block_till_done()
+    await ha.commission()
+    await mark_tested(ha, entry.runtime_data, 1, 3)
+    await ha.call("activate_phase_switching")
+    c = entry.runtime_data
+    c.engine.settings.update({"phase_settle_s": 10, "phase_mode": "3"})
+    for _ in range(6):
+        await c.async_refresh()
+    assert c.engine.fsm.switching
+    assert ha.hass.states.get("input_boolean.contactor").state == "on"
+    reload = ha.hass.async_create_task(
+        ha.hass.config_entries.async_reload(entry.entry_id))
+    await asyncio.sleep(0.5)
+    assert not reload.done()
+    await ha.hass.services.async_call(
+        "input_boolean", "turn_on", {"entity_id": "input_boolean.feedback"},
+        blocking=True)
+    await asyncio.wait_for(reload, 30)
+    fsm = entry.runtime_data.engine.fsm
+    assert entry.runtime_data is not c and fsm.fault is None and fsm.position == 3
 
 
 async def test_button_of_older_versions_is_removed(ha):

@@ -631,7 +631,8 @@ class Engine:
             "vehicle_id": self.vehicle_id, "plans": list(self.plans.values()),
             "guest": self.guest, "guest_profiles": self.guest_profiles,
             "manual": self.manual, "session": self.session, "meter": self.meter,
-            "energy": self.energy,
+            "energy": self.energy, "min_done": self.min_done,
+            "limit_latched": self.controller.limit_latched,
             "continuous_once": self.continuous_once,
             "forecast_errors": self.errors.errors, "phase": self.fsm,
             "settings": self.settings.as_dict(), "journal": self.pipeline.journal,
@@ -656,6 +657,9 @@ class Engine:
             setattr(self, key, from_dict(cls, data[key]) if data.get(key) else None)
         self.end_manual()  # after a restart charging is stopped, not continued
         self.continuous_once = bool(data.get("continuous_once"))
+        # without them charging would start again just below the limit
+        self.min_done = bool(data.get("min_done"))
+        self.controller.limit_latched = bool(data.get("limit_latched"))
         if data.get("meter"):
             self.meter = from_dict(EnergyMeter, data["meter"])
         if data.get("energy"):

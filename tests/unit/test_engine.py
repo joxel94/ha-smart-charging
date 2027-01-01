@@ -738,6 +738,47 @@ async def test_restart_continues_running_session():
     assert p.enabled and len(p.sent) == count
 
 
+def restarted(p: Plant) -> None:
+    eng = Engine("cp1")
+    eng.load(json.loads(json.dumps(p.eng.dump())), p.now)
+    p.eng = eng
+
+
+@pytest.mark.parametrize("restart", [True, False])
+async def test_charging_goes_on_when_the_charger_comes_back(restart):
+    """After a start of Home Assistant its integration is loaded later."""
+    p = Plant()
+    p.pv = 8000
+    await p.run(300)
+    assert p.enabled
+    if restart:
+        restarted(p)
+    gone, count = Reading(None, None, "unavailable"), len(p.sent)
+    p.override = dict.fromkeys(
+        ("charger_state", "enabled", "set_current_a", "power_w"), gone)
+    await p.run(60)
+    assert p.d.reason == "charger_unavailable"
+    p.override = {}
+    await p.run(60)
+    assert p.enabled and len(p.sent) == count
+
+
+async def test_restart_does_not_charge_again_just_below_the_limits():
+    p = Plant()
+    p.eng.set_limit(51)
+    p.eng.set_mode(Mode.FAST)
+    await p.run(900)
+    assert not p.enabled and p.d.reason == "limit_reached"
+    p.soc = 50
+    await p.run(60)
+    restarted(p)
+    await p.run(60)
+    assert not p.enabled and p.d.reason == "limit_reached"
+    p.eng.min_done = True
+    restarted(p)
+    assert p.eng.min_done
+
+
 # -- phases -------------------------------------------------------------------
 
 
@@ -1245,6 +1286,22 @@ async def test_restart_during_switch_locks_persistently():
     again = Engine("cp1")
     again.load(json.loads(json.dumps(eng.dump())), p.now)
     assert again.fsm.fault == "restart_during_switch"
+
+
+async def test_change_is_cancelled_only_before_the_contactor_command():
+    for seconds in (20, 50):
+        p = phase_plant()
+        p.eng.settings.update({"phase_mode": "1"})
+        for _ in range(seconds // 10):
+            await p.run(10)
+        commanded = "phase_request" in p.types()
+        assert p.eng.fsm.busy and p.eng.fsm.switching is commanded
+        assert commanded is (seconds == 50)
+        p.eng.fsm.cancel(p.now)
+        restarted(p)
+        assert p.eng.fsm.locked is commanded  # without waiting for the verification
+        await p.run(200)
+        assert p.eng.fsm.position == (3 if commanded else 1)
 
 
 async def test_unexpected_contactor_movement():

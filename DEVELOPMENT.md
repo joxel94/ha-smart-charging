@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 24.12.2026, Version 2.7.0. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
+Stand 01.01.2027, Version 2.7.1. „In HA“ heißt: Home Assistant 2026.12.3 in Docker mit virtuellen Geräten.
 
 | Bereich | Implementiert | Unit-getestet | In HA getestet | An Hardware geprüft |
 |---|---|---|---|---|
@@ -16,6 +16,7 @@ Stand 24.12.2026, Version 2.7.0. „In HA“ heißt: Home Assistant 2026.12.3 in
 | Countdown der laufenden Wartezeiten, Uhrzeit für das Ladelimit | ja | ja | ja | nein |
 | Ladepläne, Sommerzeit, Netzstart | ja | ja | Berechnung ja, Netzladen bis zum Ziel nur im Unit-Test | nein |
 | Endzeitregler 15/16 A | ja | ja | nur im Unit-Test | nein |
+| Eigene Entitäten als Eingang ausgeschlossen | ja | – | ja, Integrationstest | entfällt |
 | Fahrzeuge und Gäste | ja | ja | ja | nein |
 | Forecast.Solar | ja | ja | mit nachgebildetem Dienst | nein, kein echter Abruf |
 | Verbrauchsprognose aus Sensor | ja | ja | ja, virtueller Sensor | HA Power Predictor nicht geprüft |
@@ -24,6 +25,7 @@ Stand 24.12.2026, Version 2.7.0. „In HA“ heißt: Home Assistant 2026.12.3 in
 | Phasenumschaltung | ja | ja | ja, virtuelles Schütz | einmal beobachtet (24.12.2026, Version 2.6.1: 1P → 3P → 1P) |
 | Phasenumschaltung im Handbetrieb testen, dann aktivieren | ja | ja | ja, virtuelles Schütz | nein |
 | Einstellungen sofort speichern | ja | – | ja | entfällt |
+| Neuladen während Ladung und Phasenwechsel, Stopp beim Deaktivieren und Löschen | ja | ja | ja, Integrationstest | nein |
 | Sicherheitssperre über Neustart | ja | ja | einmal beobachtet (Neustart im Phasenwechsel) | nein |
 | Schützstellung aus den Spannungen L2/L3 der Wallbox | ja | ja | ja, virtuelles Schütz | einmal beobachtet (24.12.2026) |
 | Regelung mit einem Knopf aktivieren und ausschalten | ja | – | ja | nein |
@@ -66,7 +68,7 @@ tests/ui/run.sh e2e.mjs       # Regelkette mit virtueller Wallbox, startet HA ne
 
 `tests/integration` startet das echte Home Assistant, weil `pytest-homeassistant-custom-component` noch nicht zu 2026.12 passt.
 
-Letzter Lauf am 24.12.2026: 158 Unit-Tests, 19 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
+Letzter Lauf am 01.01.2027: 168 Unit-Tests, 26 HA-Integrationstests, Ruff, Mypy, Hassfest, `ui.mjs` und `e2e.mjs` ohne Fehler.
 
 Die Inbetriebnahme in der Testinstanz ist mit Platzhaltern für die virtuelle Wallbox ausgefüllt und belegt nichts über echte Hardware.
 

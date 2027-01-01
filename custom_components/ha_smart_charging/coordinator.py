@@ -29,12 +29,22 @@ from .const import (
 )
 from .core.engine import Engine, run_cycle
 from .core.forecast import ForecastSeries, add_series, parse_series
-from .core.models import Release, jsonable
+from .core.models import (
+    CommandRecord,
+    CommandStatus,
+    CommandType,
+    Release,
+    jsonable,
+)
 from .core.settings import specs_as_dict
+from .core.validation import flag
+from .mapping import without_own
 from .storage import get_store
 
 _LOGGER = logging.getLogger(__name__)
 SAVE_DELAY = 30
+CLOSE_POLL = 2  # seconds between two looks at a running phase change
+STOP_TRIES = 10
 
 
 class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -47,8 +57,12 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} {entry.title}",
             update_interval=UPDATE_INTERVAL,
         )
-        self.entities: dict[str, Any] = entry.data[CONF_ENTITIES]
-        self.forecast_config: dict[str, Any] = entry.data.get(CONF_FORECAST, {})
+        # up to 2.7.0 the dialog offered own entities as well
+        self.entities = without_own(hass, entry.data[CONF_ENTITIES])
+        self.forecast_config = without_own(hass, entry.data.get(CONF_FORECAST, {}))
+        if self.entities != entry.data[CONF_ENTITIES]:
+            _LOGGER.warning(
+                "Entities of this integration are mapped as inputs and are ignored")
         self.adapter_type: str = entry.data.get(CONF_ADAPTER, ADAPTER_GENERIC)
         self.engine = Engine(entry.entry_id, tz=hass.config.time_zone)
         self.adapter = EntityAdapter(
@@ -59,6 +73,7 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.legacy: dict[str, Any] | None = None
         self._store = get_store(hass, entry.entry_id)
         self._lock = asyncio.Lock()
+        self.closing = False  # no commands any more, another one may take over
         self._forecast_at: datetime | None = None
 
     # -- persistence ------------------------------------------------------
@@ -81,6 +96,55 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_save_now(self) -> None:
         await self._store.async_save(self._dump())
+
+    # -- end --------------------------------------------------------------
+
+    async def async_close(self, finish: bool = True) -> None:
+        """Give up control in a safe state. Charging itself goes on.
+
+        A phase change is finished, or cancelled before the contactor was
+        commanded. The lock makes sure that no command is still on its way.
+        """
+        s = self.engine.settings
+        latest = self.hass.loop.time() + s.phase_timeout_s + s.phase_settle_s + 60
+        while True:
+            async with self._lock:
+                if (not finish or not self.engine.fsm.switching
+                        or self.hass.loop.time() > latest):
+                    self.closing = True
+                    self.engine.fsm.cancel(dt_util.utcnow())
+                    return
+            await asyncio.sleep(CLOSE_POLL)
+            await self.async_refresh()
+
+    async def async_stop_charging(self) -> None:
+        """Nobody controls the charger any more: do not leave it charging."""
+        def enabled() -> bool | None:
+            return flag(self.adapter.snapshot(self.engine.vehicle).enabled)
+
+        if enabled() is not True or not self.release().control:
+            return
+        now, pipeline = dt_util.utcnow(), self.engine.pipeline
+        record = CommandRecord(
+            id=pipeline.next_id, ts=now, charge_point=self.engine.charge_point,
+            vehicle_id=self.engine.active_id, source="controller",
+            mode=self.engine.mode.value, type=CommandType.DISABLE, value=None,
+            unit=None, phases=self.engine.decision.phases_active
+            if self.engine.decision else 1, reason="off")
+        pipeline.next_id += 1
+        pipeline.journal.append(record)
+        result = await self.sink.send(record)
+        record.status, record.error = CommandStatus.FAILED, result.error
+        if result.ok:
+            record.error = "ack_timeout"
+            for _ in range(STOP_TRIES):
+                if enabled() is False:
+                    record.status, record.error = CommandStatus.ACKNOWLEDGED, None
+                    break
+                await asyncio.sleep(1)
+        record.updated = dt_util.utcnow()
+        if record.error:
+            _LOGGER.error("Charging could not be stopped: %s", record.error)
 
     # -- release ----------------------------------------------------------
 
@@ -178,6 +242,8 @@ class SmartChargingCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         async with self._lock:
             now = dt_util.utcnow()
+            if self.closing:
+                return self.build_view(now)
             # sensors may become available only after the start of Home Assistant
             wait = FORECAST_INTERVAL if self.engine.forecast_ok else FORECAST_RETRY
             if self._forecast_at is None or now - self._forecast_at >= wait:

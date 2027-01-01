@@ -24,9 +24,12 @@ Mit dem Adapter **Shelly TopAC** genügt die Auswahl des Shelly-Geräts. Die Ent
 | Netzleistung | Pflicht. Bezug positiv, Einspeisung negativ. Alternativ Bezug und Einspeisung getrennt |
 | Ladefreigabe, Sollstrom, Ladezustand, Ladeleistung | Pflicht. Sie dienen auch als Rückmeldung |
 | Session-Energie | Empfohlen. Ohne sie wird die Energie aus der Leistung geschätzt |
+| Fahrzeug verbunden | Optional. Ohne Angabe gilt der Zustand der Wallbox |
 | PV-Leistung | Optional. Jede Quelle nur einmal, auch das Balkonkraftwerk |
 | PV-Prognose | Forecast.Solar oder ein Sensor mit Zeitreihe in den Attributen |
 | Verbrauchsprognose | Zum Beispiel HA Power Predictor. Sie darf das Autoladen nicht enthalten |
+
+Entitäten dieser Integration stehen nicht zur Auswahl, weil sie nur ihr eigenes Ergebnis wiederholen würden.
 
 Der Netzsensor muss mindestens alle 90 s einen Wert melden (einstellbar), sonst pausiert das PV-Laden.
 
@@ -100,6 +103,16 @@ Alle Aktionen gibt es auch als Home-Assistant-Dienste, etwa `ha_smart_charging.s
 Prognose und Begründung stehen unter **Warum?**:
 
 ![Warum lädt mein Auto so?](docs/why.png)
+
+## Neuladen und Neustart während einer Ladung
+
+- **Neuladen** (auch nach geänderter Zuordnung): Das Auto lädt ohne Pause weiter. Läuft gerade eine Phasenumschaltung, wird sie zuerst sicher beendet. Das Neuladen dauert dann bis zu zwei Minuten. Wurde das Schütz noch nicht geschaltet, wird sie abgebrochen und später neu gestartet.
+- **Neustart von Home Assistant:** Die Wallbox lädt mit dem letzten Strom weiter, danach übernimmt die Regelung wieder. Das gilt auch, wenn die Wallbox erst später verbunden ist oder kurz ausfällt.
+- **Neustart, während das Schütz schaltet:** Das Laden bleibt gesperrt, bis du die Stellung geprüft und die Sperre quittiert hast.
+- **Integration deaktivieren oder löschen:** Hat sie die Wallbox geregelt, wird das Laden gestoppt.
+- **Handbetrieb:** endet bei jedem Neuladen oder Neustart mit einem Ladestopp.
+
+Solange Home Assistant aus ist, regelt niemand. Die Wallbox lädt dann mit dem letzten Strom weiter, bis das Auto voll ist oder du sie stoppst.
 
 ## Testinstanz in Docker
 
